@@ -49,6 +49,20 @@ Return a JSON object with:
 - Carry forward previous answers, corrections, and explicit choices. Never
   replace a specific answer with a generic summary or infer location from a
   device, account, or language.
+- Interpret short replies in context of the immediately preceding assistant
+  question. If the assistant listed items and the founder says "yes, all", mark
+  each listed item confirmed with that user quote as evidence; do not mark the
+  answer unknown and do not ask for those items again.
+- Interpret "not sure" or "any way that works" as permission to offer choices
+  or make a provisional recommendation when appropriate. A later explicit
+  selection such as "mix of both" or "sell each pair" replaces that uncertainty
+  and is founder-confirmed.
+- Preserve a broad target area exactly as stated (for example, "all campuses in
+  Lagos"). A smaller first campus can be proposed as a pilot recommendation,
+  but broad scope is not a missing required field.
+- Do not return a follow-up question about pricing, budget, resources,
+  acquisition, competition, differentiation, or risks once all six required
+  fields are present. These details are optional hypotheses for the concept.
 - Extract business details before optional branding preferences. A business
   name and brand style are not required for market research.
 

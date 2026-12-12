@@ -46,6 +46,8 @@ export interface ChatHistoryResponse {
 
 export interface ChatResumeRequest {
   initial_idea?: string | null
+  /** Archive the current chat and start a separate brief for this business. */
+  start_new?: boolean
 }
 
 export interface ChatResumeResponse {

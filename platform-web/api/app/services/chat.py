@@ -77,6 +77,14 @@ def _merge_business_discovery(
             continue
         status = item.get("status")
         provenance = item.get("provenance")
+        prior = merged.get(str(item["field_id"]), {})
+        if prior.get("status") in {"confirmed", "recommended"} and status in {
+            "unknown",
+            "deferred",
+        }:
+            # A weaker model extraction cannot erase an earlier supported
+            # answer. Corrections must arrive as a new confirmed answer.
+            continue
         if status == "confirmed" and (provenance != "founder" or not item.get("evidence")):
             continue
         if status == "recommended" and (
@@ -99,12 +107,21 @@ def _merge_business_discovery(
         if not (accepted_status and has_value):
             missing.append(field_id)
 
+    next_question = incoming.get("next_question")
+    # Treat the model's question as advisory only. It must refer to a required
+    # field that is still missing; optional topics must never keep the founder
+    # in discovery after the concept is researchable.
+    if not missing:
+        next_question = None
+    elif not isinstance(next_question, dict) or next_question.get("field_id") not in missing:
+        next_question = None
+
     return {
         "schema_version": "1.1.0",
         "fields": facts,
         "missing_required_fields": missing,
         "research_ready": not missing,
-        "next_question": incoming.get("next_question"),
+        "next_question": next_question,
     }
 
 
@@ -525,6 +542,78 @@ async def process_message(
     history = to_history(history_rows)
     context = await load_context(redis, conversation)
 
+    # Extract the just-submitted turn before generating the answer so Abija can
+    # acknowledge new facts and avoid asking the same question again.
+    extracted: dict[str, Any] = {}
+    try:
+        extracted = await ai.extract_context(history)
+        discovery = _merge_business_discovery(
+            context.get("business_discovery"), extracted.get("business_discovery")
+        )
+        if discovery is not None:
+            extracted["business_discovery"] = discovery
+            context["business_discovery"] = discovery
+            context["business_discovery_missing"] = discovery["missing_required_fields"]
+            context["business_discovery_ready"] = discovery["research_ready"]
+            context["business_discovery_next_question"] = discovery.get("next_question")
+            values = _discovery_values(discovery)
+            for field_id, context_key in (
+                ("core_offering", "description"),
+                ("target_customer", "target_audience"),
+                ("market_or_geography", "location"),
+                ("industry", "industry"),
+            ):
+                if values.get(field_id) is not None:
+                    context[context_key] = values[field_id]
+    except Exception:
+        log.warning(
+            "context_extraction_failed_before_reply",
+            conversation_id=str(conversation.id),
+            exc_info=True,
+        )
+
+    if conversation.business_id:
+        latest_concept = await db.scalar(
+            select(BusinessConcept)
+            .join(MarketResearchRun, BusinessConcept.research_run_id == MarketResearchRun.id)
+            .where(BusinessConcept.business_id == conversation.business_id)
+            .where(MarketResearchRun.conversation_id == conversation.id)
+            .order_by(BusinessConcept.version.desc())
+        )
+        if latest_concept is not None:
+            context["business_concept"] = {
+                "id": str(latest_concept.id),
+                "version": latest_concept.version,
+                "status": latest_concept.status,
+                "concept": latest_concept.concept,
+            }
+
+        # A clear creation request approves an existing draft concept. Never
+        # treat the same words as approval before research produced a draft.
+        if latest_concept is not None and latest_concept.status == "draft" and _is_creation_confirmation(content):
+            business = await db.get(Business, conversation.business_id)
+            if business is not None and conversation.user_id is not None:
+                try:
+                    from app.services.concepts import approve_concept
+
+                    approval = await approve_concept(
+                        db, business, latest_concept, conversation.user_id
+                    )
+                    context["business_concept"] = {
+                        **context["business_concept"],
+                        "status": "approved",
+                    }
+                    context["concept_approval"] = approval
+                    context["ready_to_generate"] = True
+                    context["conversation_stage"] = "brand_generation"
+                except Exception:
+                    log.warning(
+                        "chat_concept_approval_failed",
+                        conversation_id=str(conversation.id),
+                        concept_id=str(latest_concept.id),
+                        exc_info=True,
+                    )
+
     reply_parts: list[str] = []
     async for chunk in ai.respond(context, history[:-1], content):
         reply_parts.append(chunk)
@@ -542,9 +631,7 @@ async def process_message(
         content=reply,
     )
 
-    extracted: dict[str, Any] = {}
     try:
-        extracted = await ai.extract_context(history)
         discovery = _merge_business_discovery(
             context.get("business_discovery"), extracted.get("business_discovery")
         )
@@ -564,7 +651,15 @@ async def process_message(
             ):
                 if values.get(field_id) is not None:
                     context[context_key] = values[field_id]
-        context.update({k: v for k, v in extracted.items() if v is not None})
+        context.update(
+            {
+                k: v
+                for k, v in extracted.items()
+                if v is not None and k not in {"ready_to_generate", "conversation_stage"}
+            }
+        )
+        approved_concept = context.get("business_concept") or {}
+        context["ready_to_generate"] = approved_concept.get("status") == "approved"
         if conversation.business_id:
             await _apply_intake_analysis(db, ai, conversation, context, history)
         if conversation.business_id:
@@ -648,9 +743,6 @@ async def process_message(
                 if preferences != (business.preferences or {}):
                     business.preferences = preferences
                     updated = True
-                if context.get("ready_to_generate") and business.status == "onboarding":
-                    business.status = "ready"
-                    updated = True
                 if updated:
                     db.add(business)
                 # Auto-create the canonical Project when Business becomes ready
@@ -688,16 +780,20 @@ async def process_message(
             idea = str(values.get("core_offering") or business.description or "")
             location = str(values.get("market_or_geography") or business.location or "")
             if isinstance(discovery, dict) and discovery.get("research_ready") and not missing_discovery:
+                context["ready_to_generate"] = False
                 context.pop("business_discovery_missing", None)
                 latest_concept = await db.scalar(
                     select(BusinessConcept)
+                    .join(MarketResearchRun, BusinessConcept.research_run_id == MarketResearchRun.id)
                     .where(BusinessConcept.business_id == business.id)
+                    .where(MarketResearchRun.conversation_id == conversation.id)
                     .order_by(BusinessConcept.version.desc())
                 )
                 active_run = await db.scalar(
                     select(MarketResearchRun)
                     .where(
                         MarketResearchRun.business_id == business.id,
+                        MarketResearchRun.conversation_id == conversation.id,
                         MarketResearchRun.status.in_(("queued", "running", "completed")),
                     )
                     .order_by(MarketResearchRun.created_at.desc())
@@ -726,7 +822,25 @@ async def process_message(
                         run.error = "Research could not be queued; try again."
                         await db.commit()
                         context["concept_status"] = "queue_failed"
+                elif latest_concept is not None and latest_concept.status == "draft":
+                    context["concept_status"] = "concept_review"
+                    context["conversation_stage"] = "concept_review"
+                    context["business_concept"] = {
+                        "id": str(latest_concept.id),
+                        "version": latest_concept.version,
+                        "status": latest_concept.status,
+                        "concept": latest_concept.concept,
+                    }
+                elif latest_concept is not None and latest_concept.status == "approved":
+                    context["concept_status"] = "approved"
+                    context["conversation_stage"] = "brand_generation"
+                    context["ready_to_generate"] = True
+                elif active_run is not None and active_run.status in {"queued", "running"}:
+                    context["concept_status"] = "researching"
+                    context["research_run_id"] = str(active_run.id)
+                    context["conversation_stage"] = "researching"
             else:
+                context["ready_to_generate"] = False
                 context["conversation_stage"] = "concept_discovery"
                 context["business_discovery_missing"] = missing_discovery
 

@@ -262,6 +262,50 @@ async def test_chat_resume_returns_same_conversation(client, session_factory, cu
 
 
 @pytest.mark.asyncio
+async def test_start_new_brief_archives_chat_and_clears_previous_idea(
+    client, session_factory, customer
+):
+    biz = await _create_business(session_factory, customer.id, "Brief Reset Biz", "brief-reset-biz")
+    old_conversation = await _create_conversation(
+        session_factory, biz.id, customer.id, status="active"
+    )
+    old_conversation_id = old_conversation.id
+    async with session_factory() as db:
+        stored_business = await db.get(Business, biz.id)
+        stored_business.description = "Law firm services for Lagos businesses"
+        stored_business.industry = "Legal services"
+        stored_business.location = "Lagos"
+        stored_business.preferences = {
+            "business_discovery_values": {"core_offering": "Legal services"},
+            "target_audience": "Law firms",
+            "customer_problem": "Need legal support",
+            "brand_preferences": "keep this setting",
+        }
+        await db.commit()
+
+    response = await client.post(
+        f"/api/businesses/{biz.id}/chat/resume",
+        headers=auth_headers(customer),
+        json={"start_new": True},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["mode"] == "new"
+    assert data["conversation_id"] != str(old_conversation_id)
+
+    async with session_factory() as db:
+        archived_conversation = await db.get(Conversation, old_conversation_id)
+        stored_business = await db.get(Business, biz.id)
+        assert archived_conversation.status == "closed"
+        assert stored_business.description is None
+        assert stored_business.industry is None
+        assert stored_business.location is None
+        assert "business_discovery_values" not in stored_business.preferences
+        assert "target_audience" not in stored_business.preferences
+        assert stored_business.preferences["brand_preferences"] == "keep this setting"
+
+
+@pytest.mark.asyncio
 async def test_chat_resume_persists_initial_idea_only_for_new_conversation(
     client, session_factory, customer
 ):

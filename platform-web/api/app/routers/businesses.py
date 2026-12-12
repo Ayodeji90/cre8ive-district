@@ -25,6 +25,7 @@ from app.services.workspace import build_workspace_state
 
 class ChatResumeRequest(BaseModel):
     initial_idea: str | None = None
+    start_new: bool = False
 
 
 router = APIRouter(prefix="/businesses", tags=["businesses"])
@@ -275,6 +276,64 @@ async def resume_or_start_chat(
     continue on a stale path.
     """
     business = await assert_business_owner(db, business_id, user)
+
+    # "New brief" is an explicit request to leave the previous chat's context
+    # behind. Archive its resumable conversations before running the ordinary
+    # new-conversation path below, so an old idea cannot leak into a new one.
+    if payload and payload.start_new:
+        previous = list(
+            (
+                await db.execute(
+                    select(Conversation).where(
+                        Conversation.business_id == business.id,
+                        Conversation.user_id == user.id,
+                        Conversation.status.in_(["active", "idle"]),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for item in previous:
+            item.status = "closed"
+        # A brief is one business idea. Clear the old idea-specific facts so
+        # new research or concept generation cannot reuse (for example) a
+        # former target customer or market from this workspace.
+        preferences = dict(business.preferences or {})
+        for key in (
+            "business_discovery",
+            "business_discovery_values",
+            "business_assumptions",
+            "approved_business_concept",
+            "intake",
+            "target_audience",
+            "operating_environment",
+            "customer_problem",
+            "value_proposition",
+            "delivery_model",
+            "revenue_model",
+            "pricing_hypothesis",
+            "customer_acquisition",
+            "operating_requirements",
+            "differentiation",
+            "constraints_and_risks",
+            "services",
+        ):
+            preferences.pop(key, None)
+        business.preferences = preferences
+        business.description = None
+        business.location = None
+        business.industry = None
+        business.status = "onboarding"
+        await db.execute(
+            update(NewConvSlot)
+            .where(
+                NewConvSlot.business_id == business.id,
+                NewConvSlot.owner_id == user.id,
+            )
+            .values(conversation_id=None)
+        )
+        await db.commit()
 
     # --- Step 1: existing resumable conversation ---
     existing = (

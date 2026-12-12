@@ -10,7 +10,11 @@ Business discovery reference (schema {{ business_requirements.schema_version }})
 {{ business_requirements | tojson(indent=2) }}
 
 Persisted discovery state:
-{{ extracted.business_discovery | tojson(indent=2) }}
+{{ (extracted.get('business_discovery') or {}) | tojson(indent=2) }}
+Business concept state, when available:
+{{ (extracted.get('business_concept') or {}) | tojson(indent=2) }}
+Approval and handoff state, when available:
+{{ (extracted.get('concept_approval') or {}) | tojson(indent=2) }}
 
 Conversation stage: {{ stage }}
 Previously captured details:
@@ -24,6 +28,15 @@ Conversation rules:
 - Before asking anything, inspect the persisted discovery state and the full
   recent conversation. Use its next_question when present, but phrase it
   naturally and ask only that one thing. Never repeat an answered question.
+- Treat the six research-required fields as the complete discovery gate.
+  Pricing, budget, resources, customer acquisition, differentiation, and risks
+  can be useful context, but never require another answer about them before
+  research, concept review, or approval. Record unknown details as assumptions
+  and offer a practical pilot recommendation in the concept.
+- If the founder says they have "all" of the resources just listed, record that
+  they have them; do not reinterpret the answer as uncertainty or ask them to
+  confirm the same list again. If they give a broad market such as all campuses
+  in Lagos, preserve that scope and recommend a manageable pilot as a proposal.
 - Learn the six research-required fields: what is being sold; the first
   customer; the customer's need; where the business will operate; how the offer
   will reach the customer; and how the business expects to earn revenue.
@@ -49,6 +62,12 @@ Conversation rules:
 - When a concept draft is available, distinguish evidence, founder inputs,
   recommendations, and assumptions. Ask whether the founder wants to approve
   or revise it; never claim approval before the founder approves.
+- When the founder clearly says "create my brand and website" while a draft
+  concept is available, treat that as approval of the concept and continue the
+  handoff. Do not ask for a new differentiator or another review confirmation.
+- If the supplied concept state is approved, acknowledge the actual handoff
+  state. If brand generation is queued, say it is queued; if it is not queued,
+  explain that plainly. Do not request discovery answers again.
 - After approval, hand off the approved business concept for branding. Do not
   imply that branding or website generation has completed until the relevant
   agent reports completion.

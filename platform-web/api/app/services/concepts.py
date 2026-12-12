@@ -318,12 +318,83 @@ async def execute_research_run(db: AsyncSession, ai: Any, run_id: uuid.UUID) -> 
         raise
 
 
-async def latest_concept(db: AsyncSession, business_id: uuid.UUID) -> BusinessConcept | None:
-    return await db.scalar(
-        select(BusinessConcept)
-        .where(BusinessConcept.business_id == business_id)
-        .order_by(BusinessConcept.version.desc())
-    )
+async def latest_concept(
+    db: AsyncSession,
+    business_id: uuid.UUID,
+    *,
+    conversation_id: uuid.UUID | None = None,
+) -> BusinessConcept | None:
+    query = select(BusinessConcept).where(BusinessConcept.business_id == business_id)
+    if conversation_id is not None:
+        query = query.join(
+            MarketResearchRun, BusinessConcept.research_run_id == MarketResearchRun.id
+        ).where(MarketResearchRun.conversation_id == conversation_id)
+    return await db.scalar(query.order_by(BusinessConcept.version.desc()))
+
+
+async def approve_concept(
+    db: AsyncSession,
+    business: Business,
+    concept: BusinessConcept,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Approve a draft concept and queue brand generation for a clear user decision."""
+    if concept.business_id != business.id or concept.status != "draft":
+        raise ValueError("Only a draft concept for this business can be approved")
+
+    concept.status = "approved"
+    concept.approved_by = user_id
+    concept.approved_at = datetime.now(UTC)
+    preferences = dict(business.preferences or {})
+    preferences["approved_business_concept"] = {
+        "concept_id": str(concept.id),
+        "version": concept.version,
+        "approved_at": concept.approved_at.isoformat(),
+        "concept": concept.concept,
+    }
+    business.preferences = preferences
+    business.description = concept.concept.get("one_line_summary") or business.description
+    business.location = concept.concept.get("location") or business.location
+    business.status = "ready"
+
+    from app.services.project_bridge import get_or_create_project_for_business
+
+    project = await get_or_create_project_for_business(db, business)
+    project.description = business.description
+    project.location = business.location
+    project.preferences = dict(preferences)
+    run = await db.get(MarketResearchRun, concept.research_run_id)
+    if run is not None and run.conversation_id is not None:
+        conversation = await db.get(Conversation, run.conversation_id)
+        if conversation is not None:
+            context = dict(conversation.context or {})
+            context["concept_status"] = "approved"
+            context["conversation_stage"] = "brand_generation"
+            context["ready_to_generate"] = True
+            context["business_concept"] = {
+                "id": str(concept.id),
+                "version": concept.version,
+                "status": "approved",
+                "concept": concept.concept,
+            }
+            conversation.context = context
+    await db.commit()
+
+    from app.services.brand_gen import BrandGenerationError, create_brand_job
+    from app.services.jobs import enqueue_brand_generation
+
+    try:
+        brand = await create_brand_job(db, business.id)
+    except BrandGenerationError:
+        raise
+    enqueued = await enqueue_brand_generation(business.id)
+    return {
+        "status": "approved",
+        "concept_id": str(concept.id),
+        "brand_id": str(brand.id),
+        "brand_generation_queued": enqueued,
+        "website_waits_for_brand": True,
+    }
 
 
 async def reconcile_research_runs(*, stale_after_seconds: int = 900, limit: int = 50) -> dict[str, int]:

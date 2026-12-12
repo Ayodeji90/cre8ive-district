@@ -135,7 +135,7 @@ async def test_websocket_chat_streaming(customer, session_factory):
                         assert "context" in msg
                         break
 
-                # 4. Confirmation message triggers ready_to_generate
+                # 4. A legacy launch phrase cannot bypass business discovery.
                 ws.send_json({"content": "Yes, launch my brand!"})
                 chunks2 = []
                 while True:
@@ -144,7 +144,7 @@ async def test_websocket_chat_streaming(customer, session_factory):
                         chunks2.append(msg["content"])
                     elif msg["type"] == "done":
                         assert "Starting your brand" in msg["content"]
-                        assert msg["context"]["ready_to_generate"] is True
+                        assert msg["context"]["ready_to_generate"] is False
                         break
     finally:
         app.dependency_overrides.pop(get_ai, None)
@@ -327,12 +327,7 @@ async def test_start_chat_ignores_user_id_in_body(client, customer):
 
 @pytest.mark.asyncio
 async def test_guided_intake_end_to_end_flow(customer, session_factory, monkeypatch):
-    """Full Guided Intake with Abija:
-    1. Customer provides initial concept and details in conversation.
-    2. Abija guides the customer, streams replies, and extracts the brief.
-    3. The Business record in the database is continuously updated with the brief.
-    4. Upon confirmation (ready_to_generate), business status becomes 'ready' and generation is queued.
-    """
+    """Legacy extraction readiness cannot bypass the required concept fields."""
     from app.models import Business
     from app.services import chat as chat_service
 
@@ -412,13 +407,13 @@ async def test_guided_intake_end_to_end_flow(customer, session_factory, monkeypa
                 chunks3.append(chunk)
             assert len(chunks3) > 0
 
-            # 5. Verify the complete business brief is persisted in DB
+            # 5. Legacy launch language is not approval of a researched concept.
             await db.refresh(conv)
-            assert conv.context["ready_to_generate"] is True
-            assert conv.context["conversation_stage"] in ("complete", "summary_confirm")
+            assert conv.context["ready_to_generate"] is False
+            assert conv.context["conversation_stage"] == "concept_discovery"
 
             await db.refresh(biz)
-            assert biz.status in ("ready", "active")
+            assert biz.status == "onboarding"
             assert biz.name is not None
             assert biz.description is not None
             assert biz.owner_id == customer.id

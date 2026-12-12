@@ -119,6 +119,7 @@ export function AbijaWorkspace({
     retry,
     sendMessage,
     startConversation,
+    startNewConversation,
   } = useAbijaChat({
     businessId: businessId ?? "",
     initialIdea: initialIdea || null,
@@ -343,15 +344,17 @@ export function AbijaWorkspace({
     }
   }, [businessId])
 
-  const handleNewConversation = useCallback(() => {
+  const handleNewConversation = useCallback(async () => {
     setDeployedUrl(null)
     setPreviewUrl(null)
     setWebsiteStatus(null)
     setWebsiteError(null)
     setWebsiteAttempts(0)
     setWebsiteLastAttempt(null)
-    setReloadKey((k) => k + 1)
-  }, [])
+    if (!businessId) return
+    const nextConversation = await startNewConversation(businessId)
+    if (nextConversation) setStateReloadKey((key) => key + 1)
+  }, [businessId, startNewConversation])
 
   const handleSelectBusiness = useCallback((nextBusinessId: string) => {
     setSelectedBusinessId(nextBusinessId)

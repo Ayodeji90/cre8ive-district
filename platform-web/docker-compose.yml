@@ -67,6 +67,7 @@ services:
       - path: ../.env
         required: false
     environment:
+      PYTHONPATH: /app/src
       ENV: ${ENV:-development}
       AI_STUB: ${AI_STUB:-true}
       NVIDIA_NIM_API_KEY: ${NVIDIA_NIM_API_KEY:-}

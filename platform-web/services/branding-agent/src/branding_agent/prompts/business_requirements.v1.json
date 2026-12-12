@@ -1,7 +1,7 @@
 {
   "schema_version": "1.1.0",
   "title": "Business concept discovery requirements",
-  "purpose": "Guide Abija in turnis                                                                                                                                                                                                                                                                                                                                                                                                                      s owner early idea into a coherent, researchable, practical business concept.",
+  "purpose": "Guide Abija in turning a founder's early idea into a coherent, researchable, practical business concept.",
   "discovery_principles": [
     "Use the founder's statements as facts only when they are explicit and preserve their meaning.",
     "Ask one focused follow-up at a time. Do not ask again for information already provided.",
@@ -10,6 +10,8 @@
     "Recommendations are hypotheses, not founder facts. If the founder asks Abija to choose or cannot decide after seeing options, select the best-supported option, label it as a recommendation, and record why.",
     "Use market research to add evidence and discover useful questions, but do not present search results as proof of demand or willingness to pay.",
     "Do not block a useful early concept on a business name, exact pricing, final branding, legal registration, or details that can be validated during a small pilot.",
+    "Only the six fields under required_for_a_researchable_concept gate research. Optional operating and sales details must not become repeated follow-up questions or block concept review.",
+    "When the founder gives a broad first market, preserve it as their intended scope and suggest a smaller pilot as a recommendation; do not demand that they narrow the scope before continuing.",
     "Keep confirmed facts, research evidence, recommendations, assumptions, and unresolved questions distinguishable in the resulting business record."
   ],
   "provenance_values": {
@@ -116,7 +118,9 @@
   ],
   "completion_rules": [
     "Start research when the offering, initial market, usable first customer segment, customer need, delivery model, and revenue model are clear. Delivery or revenue may be a founder-confirmed choice or an explicitly labeled recommendation the founder asked Abija to make.",
-    "Before presenting the business concept for approval, include the customer need, proposed offer, target customer, delivery approach, revenue model hypothesis, first customer acquisition step, operating requirements, evidence, assumptions, and open risks.",
+    "Present a concept for approval as soon as the six required fields and available research support it. Include known customer acquisition and operating details where available; otherwise state practical recommendations or assumptions without asking more questions first.",
+    "If the founder says they have all items in a list of resources, record the listed items as available and do not ask them to confirm those same items again.",
+    "A clear request to create the brand and website after a draft concept is presented is approval to proceed. Do not ask for a separate approval or a new differentiator first.",
     "The founder must explicitly establish the product or service and initial market. Other required fields may use a clearly labeled recommendation if the founder asks Abija to choose or cannot decide after options.",
     "If a founder cannot decide after seeing plain-language options or asks Abija to choose, use the best available evidence and founder constraints to make a provisional recommendation, state it clearly, and preserve it as an assumption until approved.",
     "A concept draft is not a claim that the business is registered, legally compliant, profitable, or proven to have demand."

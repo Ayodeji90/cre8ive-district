@@ -1,7 +1,6 @@
 """Business concept research, review, and approval handoff."""
 
 import uuid
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -9,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db import get_db
-from app.models import Business, BusinessConcept, MarketResearchRun, User
+from app.models import Business, BusinessConcept, Conversation, MarketResearchRun, User
 from app.ownership import assert_business_owner
 from app.schemas.concept import (
     ConceptDecisionRequest,
@@ -18,9 +17,23 @@ from app.schemas.concept import (
     ResearchRunResponse,
 )
 from app.services import concepts as concept_service
-from app.services.jobs import enqueue_brand_generation, enqueue_market_research
+from app.services.jobs import enqueue_market_research
 
 router = APIRouter(prefix="/businesses/{business_id}/concepts", tags=["business-concepts"])
+
+
+async def _current_conversation_id(
+    db: AsyncSession, business_id: uuid.UUID, owner_id: uuid.UUID
+) -> uuid.UUID | None:
+    return await db.scalar(
+        select(Conversation.id)
+        .where(
+            Conversation.business_id == business_id,
+            Conversation.user_id == owner_id,
+            Conversation.status.in_(("active", "idle")),
+        )
+        .order_by(Conversation.updated_at.desc())
+    )
 
 
 async def _queue_research(
@@ -109,7 +122,10 @@ async def get_latest_concept(
     user: User = Depends(get_current_user),
 ) -> BusinessConcept:
     await assert_business_owner(db, business_id, user)
-    concept = await concept_service.latest_concept(db, business_id)
+    conversation_id = await _current_conversation_id(db, business_id, user.id)
+    concept = await concept_service.latest_concept(
+        db, business_id, conversation_id=conversation_id
+    )
     if concept is None:
         raise HTTPException(status_code=404, detail="No business concept exists yet")
     return concept
@@ -122,12 +138,18 @@ async def get_concept_status(
     user: User = Depends(get_current_user),
 ) -> dict:
     await assert_business_owner(db, business_id, user)
-    concept = await concept_service.latest_concept(db, business_id)
-    run = await db.scalar(
-        select(MarketResearchRun)
-        .where(MarketResearchRun.business_id == business_id)
-        .order_by(MarketResearchRun.created_at.desc())
+    conversation_id = await _current_conversation_id(db, business_id, user.id)
+    concept = await concept_service.latest_concept(
+        db, business_id, conversation_id=conversation_id
     )
+    research_query = select(MarketResearchRun).where(
+        MarketResearchRun.business_id == business_id
+    )
+    if conversation_id is not None:
+        research_query = research_query.where(
+            MarketResearchRun.conversation_id == conversation_id
+        )
+    run = await db.scalar(research_query.order_by(MarketResearchRun.created_at.desc()))
     return {
         "concept": ConceptResponse.model_validate(concept).model_dump(mode="json") if concept else None,
         "research_run": ResearchRunResponse.model_validate(run).model_dump(mode="json") if run else None,
@@ -186,43 +208,13 @@ async def decide_concept(
         )
         return {"status": revised.status, "research_run_id": str(revised.id)}
 
-    concept.status = "approved"
-    concept.approved_by = user.id
-    concept.approved_at = datetime.now(UTC)
     business = await db.get(Business, business_id)
     if business is None:
         raise HTTPException(status_code=404, detail="Business not found")
-    preferences = dict(business.preferences or {})
-    preferences["approved_business_concept"] = {
-        "concept_id": str(concept.id),
-        "version": concept.version,
-        "approved_at": concept.approved_at.isoformat(),
-        "concept": concept.concept,
-    }
-    business.preferences = preferences
-    business.description = concept.concept.get("one_line_summary") or business.description
-    business.location = concept.concept.get("location") or business.location
-    business.status = "ready"
-    from app.services.project_bridge import get_or_create_project_for_business
-
-    project = await get_or_create_project_for_business(db, business)
-    project.description = business.description
-    project.location = business.location
-    project.preferences = dict(preferences)
-    await db.commit()
-
-    from app.services.brand_gen import BrandGenerationError, create_brand_job
+    from app.services.brand_gen import BrandGenerationError
 
     try:
-        brand = await create_brand_job(db, business_id)
-    except BrandGenerationError as exc:
+        return await concept_service.approve_concept(db, business, concept, user.id)
+    except (BrandGenerationError, ValueError) as exc:
         code = 402 if "not entitled" in str(exc).lower() else 409
         raise HTTPException(status_code=code, detail=str(exc)) from exc
-    enqueued = await enqueue_brand_generation(business_id)
-    return {
-        "status": "approved",
-        "concept_id": str(concept.id),
-        "brand_id": str(brand.id),
-        "brand_generation_queued": enqueued,
-        "website_waits_for_brand": True,
-    }

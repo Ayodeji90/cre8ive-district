@@ -93,6 +93,7 @@ export interface UseAbijaChatReturn {
   isConnected: boolean
   error: string | null
   startConversation: (initialIdea?: string, businessId?: string) => Promise<ChatResumeResponse | null>
+  startNewConversation: (businessId?: string) => Promise<ChatResumeResponse | null>
   loadHistory: (convId: string) => Promise<void>
   setContext: (ctx: ExtractedBrandContext) => void
 }
@@ -427,6 +428,27 @@ export function useAbijaChat(opts: UseAbijaChatOptions): UseAbijaChatReturn {
     [apiLayer, opts.businessId, conversation],
   )
 
+  const startNewConversation = useCallback(
+    async (businessId?: string): Promise<ChatResumeResponse | null> => {
+      const targetBusiness = businessId ?? opts.businessId
+      try {
+        const res = await apiLayer.resume(targetBusiness, {
+          initial_idea: null,
+          start_new: true,
+        })
+        firstResumeDoneRef.current = true
+        activeConversationIdRef.current = res.conversation_id
+        setConversation({ ...res, id: res.conversation_id })
+        setError(null)
+        return res
+      } catch (conversationError) {
+        setError(failureMessage('start a new brief', conversationError))
+        return null
+      }
+    },
+    [apiLayer, opts.businessId],
+  )
+
   const loadHistory = useCallback(async (convId: string) => {
     // Legacy compat: there is no separate history endpoint in the new contract.
     // Treat the active conversation as loaded.
@@ -482,6 +504,7 @@ export function useAbijaChat(opts: UseAbijaChatOptions): UseAbijaChatReturn {
     isConnected,
     error,
     startConversation,
+    startNewConversation,
     loadHistory,
     setContext,
   }
