@@ -57,4 +57,5 @@ class AIService(Protocol):
         palette: PaletteResult,
         fonts: FontPair,
         logo_urls: list[str],
+        copy: BrandCopy | None = None,
     ) -> ValidationResult: ...

@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import { AbijaAvatar } from "../chat/abija-avatar";
+import { PublicFooter } from "./public-footer";
 import { PublicHeader } from "./public-header";
 import { WaitlistForm } from "./waitlist-form";
-
-type LandingTab = "overview" | "abija";
 
 const workflowSteps = [
   {
@@ -150,15 +149,10 @@ function CapabilityVisual({ kind }: { kind: (typeof capabilities)[number]["visua
 
 export function PlatformLanding({
   initialIdea = "",
-  startWithIdea = false,
 }: {
   initialIdea?: string;
-  startWithIdea?: boolean;
 }) {
   const [idea, setIdea] = useState(initialIdea.trim().slice(0, 2000));
-  const [activeTab, setActiveTab] = useState<LandingTab>(
-    initialIdea.trim() || startWithIdea ? "abija" : "overview",
-  );
   const [activeStep, setActiveStep] = useState(0);
   const cleanIdea = idea.trim();
   const signUpHref = authHref("sign-up", cleanIdea);
@@ -166,89 +160,61 @@ export function PlatformLanding({
 
   return (
     <main className="min-h-screen bg-cream text-charcoal">
-      <PublicHeader isHome onStart={() => setActiveTab("abija")} />
+      <PublicHeader isHome />
 
       <section id="idea-builder" className="relative isolate overflow-hidden bg-[#f4f4ec] px-5 pb-20 pt-14 sm:px-8 sm:pb-24 sm:pt-20 lg:min-h-[690px] lg:pt-24">
         <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_50%_0%,rgba(255,111,42,0.17),transparent_58%),linear-gradient(180deg,#f4f4ec_0%,#fbf8f1_60%,#f2eee3_100%)]" />
         <div aria-hidden="true" className="absolute -bottom-48 left-1/2 -z-10 size-[34rem] -translate-x-1/2 rounded-full bg-orange/10 blur-3xl" />
         <div className="mx-auto flex max-w-5xl flex-col items-center text-center">
-          <div className="mb-5">
-            <AbijaAvatar size="md" showStatus={false} />
-          </div>
-          <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-orange-hover">
-            Your AI business-building guide
-          </p>
-          <h1 className="mt-4 max-w-4xl text-balance text-5xl font-extrabold leading-[0.99] tracking-[-0.075em] sm:text-6xl lg:text-7xl">
-            Start with an idea.
-            <span className="block font-serif font-normal italic text-orange">Build from there.</span>
+          <h1 className="mt-4 max-w-5xl text-balance text-[clamp(2.25rem,5vw,3.75rem)] font-extrabold leading-tight tracking-[-0.075em] xl:whitespace-nowrap">
+            Input an Idea{" "}
+            <span className="font-serif font-normal italic text-orange">Get a working business</span>
           </h1>
           <p className="mt-5 max-w-2xl text-base leading-7 text-grey-600 sm:text-lg sm:leading-8">
             Meet Abija. Shape your business, create a brand, and build your online presence—with you in control of what happens next.
           </p>
 
-          <div className="mt-8 w-full max-w-2xl rounded-[1.75rem] border border-charcoal/10 bg-white p-3 text-left shadow-[0_24px_80px_rgba(54,44,31,0.12)] sm:p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-2 pb-2 sm:px-3">
-              <div className="flex items-center gap-2.5">
-                <AbijaAvatar size="sm" showStatus={false} />
-                <div>
-                  <p className="text-sm font-bold">Talk to Abija</p>
-                  <p className="text-[11px] text-grey-500">
-                    {activeTab === "abija" ? "Your idea starts the conversation." : "No business plan needed to begin."}
-                  </p>
-                </div>
-              </div>
-              <div role="group" aria-label="Choose a starting point" className="flex rounded-full bg-grey-100 p-1">
-                <button
-                  type="button"
-                  aria-pressed={activeTab === "overview"}
-                  onClick={() => setActiveTab("overview")}
-                  className={`rounded-full px-3 py-1.5 text-[11px] font-bold transition ${activeTab === "overview" ? "bg-white text-charcoal shadow-sm" : "text-grey-500 hover:text-charcoal"}`}
+          <div className="mt-8 w-full max-w-[36rem] text-left">
+            <div className="relative h-[6.3125rem] w-full">
+              <label htmlFor="business-idea" className="sr-only">What would you like to build?</label>
+              <textarea
+                id="business-idea"
+                value={idea}
+                onChange={(event) => setIdea(event.target.value.slice(0, 2000))}
+                maxLength={2000}
+                rows={3}
+                placeholder="I want to build a business that..."
+                className="h-full w-full resize-none rounded-[1.4rem] border border-charcoal/10 bg-white px-4 py-4 pr-16 text-base leading-7 text-charcoal shadow-[0_18px_48px_rgba(54,44,31,0.12)] outline-none transition focus:border-orange/40 focus:ring-2 focus:ring-orange/20 placeholder:text-grey-400 sm:px-5"
+              />
+              {cleanIdea ? (
+                <Link
+                  href={signUpHref}
+                  aria-label="Send to Abija"
+                  className="absolute bottom-3.5 right-3.5 inline-flex size-7 items-center justify-center rounded-full bg-orange text-base font-bold text-white transition hover:bg-orange-hover"
                 >
-                  Explore
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={activeTab === "abija"}
-                  onClick={() => setActiveTab("abija")}
-                  className={`rounded-full px-3 py-1.5 text-[11px] font-bold transition ${activeTab === "abija" ? "bg-white text-charcoal shadow-sm" : "text-grey-500 hover:text-charcoal"}`}
-                >
-                  Talk to Abija
-                </button>
-              </div>
-            </div>
-            <label htmlFor="business-idea" className="sr-only">What would you like to build?</label>
-            <textarea
-              id="business-idea"
-              value={idea}
-              onChange={(event) => setIdea(event.target.value.slice(0, 2000))}
-              maxLength={2000}
-              rows={3}
-              placeholder="I want to build a business that..."
-              className="w-full resize-y rounded-2xl border-0 bg-transparent px-3 py-3 text-base leading-7 text-charcoal outline-none placeholder:text-grey-400 focus:ring-2 focus:ring-orange/30 sm:px-4"
-            />
-            <div className="flex flex-col gap-3 border-t border-grey-100 px-2 pt-3 sm:flex-row sm:items-center sm:justify-between sm:px-3">
-              <p className="text-xs text-grey-500">
-                {cleanIdea ? `${idea.length}/2000 characters` : "Start rough. You can refine it together."}
-              </p>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <Link href={signInHref} className="text-center text-xs font-semibold text-grey-600 hover:text-orange-hover">
-                  Already have an account? Log in
+                  <span aria-hidden="true">↑</span>
                 </Link>
-                {cleanIdea ? (
-                  <Link href={signUpHref} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-orange px-5 text-sm font-bold text-white transition hover:bg-orange-hover">
-                    Send to Abija <span aria-hidden="true">↗</span>
-                  </Link>
-                ) : (
-                  <button type="button" disabled className="min-h-11 cursor-not-allowed rounded-full bg-orange/50 px-5 text-sm font-bold text-white">
-                    Add your idea to begin
-                  </button>
-                )}
-              </div>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Add your idea to begin"
+                  disabled
+                  className="absolute bottom-3.5 right-3.5 inline-flex size-7 cursor-not-allowed items-center justify-center rounded-full bg-grey-200 text-base font-bold text-white"
+                >
+                  <span aria-hidden="true">↑</span>
+                </button>
+              )}
+            </div>
+            <div className="mt-3 flex flex-col gap-2 px-1 text-xs text-grey-500 sm:flex-row sm:items-center sm:justify-between">
+              <p>{cleanIdea ? `${idea.length}/2000 characters` : "Start rough. You can refine it together."}</p>
+              <Link href={signInHref} className="font-semibold text-grey-600 hover:text-orange-hover">
+                Already have an account? Log in
+              </Link>
             </div>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] text-grey-500">
-            <span>Need a starting point?</span>
+          <div className="mt-5 flex w-full max-w-[36rem] flex-wrap items-center justify-center gap-2 text-[11px] text-grey-500">
+            <span className="mr-1">Need a starting point?</span>
             <button type="button" onClick={() => setIdea("I want to start a food business in Abuja.")} className="rounded-full border border-charcoal/10 bg-white/70 px-3 py-1.5 font-semibold text-grey-600 transition hover:border-orange/40 hover:text-orange-hover">
               A food business in Abuja
             </button>
@@ -436,7 +402,7 @@ export function PlatformLanding({
           <p className="mt-4 max-w-xl text-sm leading-7 text-grey-600">
             Tell Abija the first thing on your mind. You can create an account or log in and take it from there.
           </p>
-          <a href="#idea-builder" onClick={() => setActiveTab("abija")} className="mt-7 inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-orange px-6 text-sm font-bold text-white transition hover:bg-orange-hover">
+          <a href="#idea-builder" className="mt-7 inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-orange px-6 text-sm font-bold text-white transition hover:bg-orange-hover">
             Start with your idea <span aria-hidden="true">↑</span>
           </a>
         </div>
@@ -457,34 +423,7 @@ export function PlatformLanding({
         </div>
       </section>
 
-      <footer className="border-t border-grey-200 px-5 py-8 sm:px-8">
-        <div className="mx-auto grid max-w-7xl gap-8 sm:grid-cols-[1fr_auto_auto] sm:items-start">
-          <div>
-            <Link href="/" className="text-base font-extrabold tracking-[-0.07em]" aria-label="Cre8ive District home">
-              Cre<span className="text-orange">8</span>ive District
-            </Link>
-            <p className="mt-3 max-w-sm text-xs leading-5 text-grey-600">
-              A guided business-building experience for founders in Nigeria and across Africa.
-            </p>
-          </div>
-          <div className="flex flex-col gap-2 text-xs text-grey-600">
-            <span className="mb-1 font-bold text-charcoal">Explore</span>
-            <Link href="/product/brand" className="hover:text-orange-hover">Brand identity</Link>
-            <Link href="/product/websites" className="hover:text-orange-hover">Business websites</Link>
-            <Link href="/product/approvals" className="hover:text-orange-hover">Founder control</Link>
-          </div>
-          <div className="flex flex-col gap-2 text-xs text-grey-600">
-            <span className="mb-1 font-bold text-charcoal">Get started</span>
-            <a href="#idea-builder" onClick={() => setActiveTab("abija")} className="hover:text-orange-hover">Talk to Abija</a>
-            <a href="#how-it-works" className="hover:text-orange-hover">How it works</a>
-            <a href="#waitlist" className="hover:text-orange-hover">Join the waitlist</a>
-            <Link href={authHref("sign-in", "")} className="hover:text-orange-hover">Log in</Link>
-          </div>
-        </div>
-        <div className="mx-auto mt-8 max-w-7xl border-t border-grey-200 pt-4 text-[11px] text-grey-500">
-          © {new Date().getFullYear()} Cre8ive District
-        </div>
-      </footer>
+      <PublicFooter isHome />
     </main>
   );
 }

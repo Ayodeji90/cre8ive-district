@@ -6,7 +6,6 @@ describe("PlatformLanding", () => {
   it("preserves the entered idea through sign-up and sign-in handoffs", () => {
     render(<PlatformLanding />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Talk to Abija" }));
     fireEvent.change(screen.getByLabelText("What would you like to build?"), {
       target: { value: "A coffee shop in Lagos" },
     });
@@ -19,19 +18,20 @@ describe("PlatformLanding", () => {
     );
   });
 
-  it("opens the Abija tab and prefills ideas carried on the homepage URL", () => {
+  it("prefills ideas carried on the homepage URL", () => {
     render(<PlatformLanding initialIdea="A natural skincare brand" />);
 
-    expect(screen.getByRole("button", { name: "Talk to Abija" }).getAttribute("aria-pressed")).toBe("true");
     expect((screen.getByLabelText("What would you like to build?") as HTMLTextAreaElement).value).toBe(
       "A natural skincare brand",
     );
   });
 
-  it("opens the idea tab when arriving from a product page", () => {
-    render(<PlatformLanding startWithIdea />);
+  it("keeps the hero focused on the idea without extra controls", () => {
+    render(<PlatformLanding />);
 
-    expect(screen.getByRole("button", { name: "Talk to Abija" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Input an Idea Get a working business");
+    expect(screen.queryByRole("group", { name: "Choose a starting point" })).toBeNull();
+    expect(screen.queryByText("Your AI business-building guide")).toBeNull();
   });
 
   it("shows a primary submit action only after the visitor enters an idea", () => {

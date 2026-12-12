@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Protocol
 
 from run_engine.config import Settings
 from run_engine.domain.run import TaskType
+
+logger = logging.getLogger(__name__)
 
 
 class PlannerLLM(Protocol):
@@ -71,25 +74,65 @@ class LiteLLMPlanner:
     async def complete(self, messages: list[dict]) -> str:
         import litellm
 
-        model = self._settings.PLANNER_MODEL
-        if (
-            not model.startswith("openrouter/")
-            and "openrouter" in self._settings.OPENROUTER_API_BASE
-        ):
-            model = f"openrouter/{model}"
+        last_error: Exception | None = None
+        for model in self._settings.nvidia_nim_models:
+            try:
+                response = await litellm.acompletion(
+                    model=f"nvidia_nim/{model}",
+                    messages=messages,
+                    temperature=self._settings.PLANNER_TEMPERATURE,
+                    max_tokens=self._settings.PLANNER_MAX_TOKENS,
+                    api_key=self._settings.NVIDIA_NIM_API_KEY,
+                    api_base=self._settings.NVIDIA_NIM_API_BASE,
+                    timeout=self._settings.NVIDIA_NIM_TIMEOUT_SECONDS,
+                )
+                return response.choices[0].message.content or ""
+            except Exception as exc:
+                if not _is_retryable_model_failure(exc):
+                    raise
+                last_error = exc
+                logger.warning(
+                    "nvidia_nim_planner_model_unavailable",
+                    extra={"model": model, "error_type": type(exc).__name__},
+                )
 
-        response = await litellm.acompletion(
-            model=model,
-            messages=messages,
-            temperature=self._settings.PLANNER_TEMPERATURE,
-            max_tokens=self._settings.PLANNER_MAX_TOKENS,
-            api_key=self._settings.OPENROUTER_API_KEY,
-            api_base=self._settings.OPENROUTER_API_BASE,
-        )
-        return response.choices[0].message.content or ""
+        if last_error is None:
+            raise RuntimeError("No NVIDIA NIM planner models are configured.")
+        raise RuntimeError("All configured NVIDIA NIM planner models failed.") from last_error
 
 
 def create_planner_llm(settings: Settings) -> PlannerLLM:
-    if settings.AI_STUB or not settings.OPENROUTER_API_KEY:
+    if settings.AI_STUB or not settings.NVIDIA_NIM_API_KEY:
         return StubPlanner()
+    if not settings.nvidia_nim_models:
+        raise RuntimeError("NVIDIA_NIM_MODELS must contain at least one model.")
     return LiteLLMPlanner(settings)
+
+
+def _is_retryable_model_failure(exc: Exception) -> bool:
+    status_code = getattr(exc, "status_code", None)
+    if status_code in {404, 408, 429} or (isinstance(status_code, int) and status_code >= 500):
+        return True
+
+    import httpx
+    from litellm.exceptions import (
+        APIConnectionError,
+        InternalServerError,
+        NotFoundError,
+        RateLimitError,
+        ServiceUnavailableError,
+        Timeout,
+    )
+
+    return isinstance(
+        exc,
+        (
+            APIConnectionError,
+            InternalServerError,
+            NotFoundError,
+            RateLimitError,
+            ServiceUnavailableError,
+            Timeout,
+            httpx.TransportError,
+        ),
+    )

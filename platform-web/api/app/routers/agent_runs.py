@@ -68,40 +68,18 @@ async def start_run(
 ) -> dict[str, Any]:
     await _assert_owner(db, payload.business_id, user.id)
     from app.models import Business
+    from app.services.agent_runs import start_run_for_business
 
     business = await db.get(Business, payload.business_id)
     if business is None:
         raise HTTPException(status_code=404, detail="Business not found")
-    budget = min(payload.credits_budget or business.credit_balance, business.credit_balance)
-    if budget < 1:
-        raise HTTPException(
-            status_code=402, detail="No credits are available for an autonomous run"
-        )
-    settings = get_settings()
-    body = payload.model_dump(mode="json")
-    body.update(user_id=str(user.id), credits_budget=budget)
-    body["permissions"] = {
-        name: "ask_first"
-        for name in (
-            "website",
-            "social_instagram",
-            "social_facebook",
-            "social_linkedin",
-            "social_x",
-            "social_tiktok",
-            "outreach_email",
-            "content",
-        )
-    }
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            response = await client.post(
-                f"{settings.RUN_ENGINE_URL}/v1/runs", json=body, headers=_service_headers()
-            )
-        response.raise_for_status()
-        return response.json()
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail="Could not start autonomous run") from exc
+    return await start_run_for_business(
+        business,
+        user_id=user.id,
+        goal=payload.goal,
+        credits_budget=payload.credits_budget,
+        max_iterations=payload.max_iterations,
+    )
 
 
 @router.get("/{run_id}")

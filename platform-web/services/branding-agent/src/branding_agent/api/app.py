@@ -5,12 +5,13 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from branding_agent.application.intake import analyze_brand_brief
 from branding_agent.application.strategy import generate_strategy_package
 from branding_agent.config import get_settings
 from branding_agent.domain.brief import IntakeAnalysisResponse, IntakeRequest
+from branding_agent.domain.concept import BusinessConceptDraft
 from branding_agent.domain.strategy_package import (
     StrategyPackageRequest,
     StrategyPackageResponse,
@@ -23,25 +24,37 @@ from branding_agent.workflows.protocol import BrandingAI
 
 
 class ChatRespondRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     conversation_context: dict[str, Any] = Field(default_factory=dict)
-    message_history: list[dict[str, Any]] = Field(default_factory=list)
-    new_message: str = ""
+    message_history: list[dict[str, Any]] = Field(default_factory=list, max_length=40)
+    new_message: str = Field(default="", max_length=10_000)
 
 
 class ChatExtractRequest(BaseModel):
-    message_history: list[dict[str, Any]]
+    model_config = ConfigDict(extra="forbid")
+    message_history: list[dict[str, Any]] = Field(max_length=40)
 
 
 class StrategyRequest(BaseModel):
-    description: str
-    industry: str
+    model_config = ConfigDict(extra="forbid")
+    description: str = Field(min_length=1, max_length=20_000)
+    industry: str = Field(min_length=1, max_length=160)
     preferences: dict[str, Any] = Field(default_factory=dict)
 
 
+class BusinessConceptRequest(BaseModel):
+    idea: str = Field(min_length=12, max_length=20_000)
+    location: str = Field(min_length=2, max_length=300)
+    sources: list[dict[str, Any]] = Field(default_factory=list, max_length=24)
+    feedback: str | None = Field(default=None, max_length=2_000)
+    business_context: dict[str, Any] = Field(default_factory=dict)
+
+
 class LogoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     strategy: dict[str, Any]
-    industry: str
-    style_keywords: list[str] | None = None
+    industry: str = Field(min_length=1, max_length=160)
+    style_keywords: list[str] | None = Field(default=None, max_length=12)
 
 
 class StrategyOnlyRequest(BaseModel):
@@ -53,22 +66,26 @@ class PaletteRequest(StrategyOnlyRequest):
 
 
 class ValidateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     strategy: dict[str, Any]
     palette: dict[str, Any]
     fonts: dict[str, Any]
-    logo_urls: list[str]
+    logo_urls: list[str] = Field(max_length=20)
+    copy_data: dict[str, Any] = Field(default_factory=dict, alias="copy")
 
 
 class RenderAssetsRequest(BaseModel):
-    brand_id: str
-    business_id: str
-    business_name: str
-    version: int
+    model_config = ConfigDict(extra="forbid")
+    brand_id: str = Field(min_length=1, max_length=128)
+    business_id: str = Field(min_length=1, max_length=128)
+    business_name: str = Field(min_length=1, max_length=160)
+    version: int = Field(ge=1, le=1_000_000)
     strategy: dict[str, Any] = Field(default_factory=dict)
     logo_urls: list[dict[str, Any] | str]
     colors: dict[str, Any] = Field(default_factory=dict)
     fonts: dict[str, Any] = Field(default_factory=dict)
     copy_data: dict[str, Any] = Field(default_factory=dict, alias="copy")
+    selected_logo_asset_id: str | None = Field(default=None, max_length=128)
 
 
 @asynccontextmanager
@@ -76,6 +93,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     configure_logging(settings.ENV)
     app.state.ai = build_ai_service(settings)
+    app.state.ai_ready = True
+    app.state.ai_error = None
     try:
         app.state.storage = build_storage(settings)
     except StorageNotConfigured:
@@ -121,6 +140,40 @@ async def ping() -> dict[str, str]:
     return {"status": "ok", "service": "branding-agent"}
 
 
+@app.get("/ready", tags=["health"])
+async def ready() -> dict[str, Any]:
+    settings = get_settings()
+    storage_ready = hasattr(app.state, "storage")
+    llm_ready = bool(
+        settings.AI_STUB
+        or settings.ANTHROPIC_API_KEY
+        or settings.OPENAI_API_KEY
+        or settings.GROQ_API_KEY
+        or settings.NVIDIA_NIM_API_KEY
+        or settings.OPENROUTER_API_KEY
+    )
+    image_name = settings.IMAGE_PROVIDER.strip().lower()
+    image_ready = (
+        settings.AI_STUB
+        or (image_name == "ideogram" and bool(settings.IDEOGRAM_API_KEY))
+        or (image_name == "dalle" and bool(settings.OPENAI_API_KEY))
+    )
+    status_value = "ready" if llm_ready and image_ready and storage_ready else "degraded"
+    return {
+        "status": status_value,
+        "service": "branding-agent",
+        "capabilities": {
+            "llm": "ready" if llm_ready else "not_configured",
+            "image": "ready" if image_ready else "not_configured",
+            "storage": "ready" if storage_ready else "not_configured",
+        },
+        "providers": {
+            "llm_routing_order": settings.LLM_ROUTING_ORDER,
+            "image": "stub" if settings.AI_STUB else image_name,
+        },
+    }
+
+
 @app.post("/v1/chat/respond", dependencies=[Depends(require_service_key)])
 async def respond(
     payload: ChatRespondRequest, ai: BrandingAI = Depends(get_ai)
@@ -141,6 +194,23 @@ async def extract_context(
     payload: ChatExtractRequest, ai: BrandingAI = Depends(get_ai)
 ) -> dict[str, Any]:
     return await ai.extract_context(payload.message_history)
+
+
+@app.post(
+    "/v1/business/concept",
+    response_model=BusinessConceptDraft,
+    dependencies=[Depends(require_service_key)],
+)
+async def synthesize_business_concept(
+    payload: BusinessConceptRequest, ai: BrandingAI = Depends(get_ai)
+) -> BusinessConceptDraft:
+    return await ai.synthesize_business_concept(
+        payload.idea,
+        payload.location,
+        payload.sources,
+        payload.feedback,
+        payload.business_context,
+    )
 
 
 @app.post(
@@ -221,10 +291,12 @@ async def validate_output(
     payload: ValidateRequest, ai: BrandingAI = Depends(get_ai)
 ) -> dict[str, Any]:
     from branding_agent.domain.ai_models import (
+        BrandCopy,
         BrandStrategy,
         FontPair,
         PaletteResult,
     )
+    from branding_agent.quality.validation import validate_brand_copy
 
     result = await ai.validate_output(
         BrandStrategy.model_validate(payload.strategy),
@@ -232,6 +304,14 @@ async def validate_output(
         FontPair.model_validate(payload.fonts),
         payload.logo_urls,
     )
+    if payload.copy_data:
+        copy_failures = validate_brand_copy(
+            BrandStrategy.model_validate(payload.strategy),
+            BrandCopy.model_validate(payload.copy_data),
+        )
+        if copy_failures:
+            result.failures.extend(copy_failures)
+            result.passed = False
     return result.model_dump()
 
 

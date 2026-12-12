@@ -26,7 +26,7 @@
  *  5. Approval state machine UI labels per the UI rules.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act, render, renderHook, waitFor } from '@testing-library/react'
 import * as React from 'react'
 import { useAbijaChat } from './use-abija-chat'
@@ -36,6 +36,18 @@ import type {
   ApprovalItem,
   StatusString,
 } from '@cre8ive/api-client'
+
+const chatMocks = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  state: vi.fn(),
+  resume: vi.fn(),
+}))
+
+vi.mock('next-auth/react', () => ({ getSession: chatMocks.getSession }))
+vi.mock('@cre8ive/api-client', () => ({
+  businessesApi: { state: chatMocks.state },
+  chatApi: { resume: chatMocks.resume },
+}))
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -171,34 +183,82 @@ function setLocation(pathname: string) {
   })
 }
 
+class TestWebSocket {
+  static OPEN = 1
+  static latest: TestWebSocket | null = null
+  readyState = 0
+  sent: string[] = []
+  listeners = new Map<string, Array<(event: Event) => void>>()
+
+  constructor(readonly url: string | URL) {
+    TestWebSocket.latest = this
+  }
+
+  addEventListener(type: string, listener: (event: Event) => void) {
+    const listeners = this.listeners.get(type) ?? []
+    listeners.push(listener)
+    this.listeners.set(type, listeners)
+  }
+
+  send(data: string) {
+    this.sent.push(data)
+  }
+
+  close(code = 1000, reason = '') {
+    this.readyState = 3
+    this.emit('close', { code, reason } as CloseEvent)
+  }
+
+  open() {
+    this.readyState = TestWebSocket.OPEN
+    this.emit('open', new Event('open'))
+  }
+
+  receive(payload: Record<string, unknown>) {
+    this.emit('message', { data: JSON.stringify(payload) } as MessageEvent)
+  }
+
+  private emit(type: string, event: Event) {
+    for (const listener of this.listeners.get(type) ?? []) listener(event)
+  }
+}
+
 function makeHarness(opts: {
   businessId?: string
   initialIdea?: string | null
+  deferResume?: boolean
   pathname?: string
   api?: HookApi
 } = {}) {
   const businessId = opts.businessId ?? 'b-1'
   const initialIdea = opts.initialIdea ?? null
+  const deferResume = opts.deferResume ?? false
   const pathname = opts.pathname ?? `/workspace${initialIdea ? '?idea=' + encodeURIComponent(initialIdea) : ''}`
   const api = opts.api ?? DEFAULT_API
 
   setLocation(pathname)
   const { result, rerender, unmount } = renderHook(
-    (props: { businessId: string; initialIdea: string | null }) => {
-      const hook = useAbijaChat({ businessId: props.businessId, api, initialIdea: props.initialIdea })
+    (props: { businessId: string; initialIdea: string | null; deferResume: boolean }) => {
+      const hook = useAbijaChat({
+        businessId: props.businessId,
+        api,
+        initialIdea: props.initialIdea,
+        deferResume: props.deferResume,
+      })
       return hook
     },
     {
-      initialProps: { businessId, initialIdea },
+      initialProps: { businessId, initialIdea, deferResume },
     },
   )
 
   return {
     result,
-    rerender: (next: { businessId?: string; initialIdea?: string | null }) =>
+    rerender: (next: { businessId?: string; initialIdea?: string | null; deferResume?: boolean }) =>
       rerender({
         businessId: next.businessId ?? businessId,
         initialIdea: next.initialIdea ?? initialIdea,
+        deferResume: next.deferResume ?? deferResume,
       }),
     unmount,
     api,
@@ -244,6 +304,92 @@ function approvalLabels(items: ApprovalItem[]): Array<{ id: string; actions: str
 describe('useAbijaChat — contract', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    TestWebSocket.latest = null
+    chatMocks.getSession.mockResolvedValue({
+      accessToken: 'signed-token',
+      expires: NOW,
+      user: {
+        id: 'user-1',
+        role: 'customer',
+        name: 'Test User',
+        email: 'test@example.com',
+        image: null,
+      },
+    })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it('sends messages over the authenticated socket and renders Abija responses', async () => {
+    chatMocks.state.mockResolvedValue(emptyStateFor('b-1'))
+    chatMocks.resume.mockResolvedValue({
+      conversation_id: 'conv-live',
+      mode: 'new',
+      business_id: 'b-1',
+      context: {},
+      greeting: 'Tell me about your business.',
+    })
+    vi.stubEnv('NEXT_PUBLIC_API_URL', undefined)
+    vi.stubGlobal('WebSocket', TestWebSocket)
+
+    const { result } = renderHook(() => useAbijaChat({ businessId: 'b-1' }))
+
+    await waitFor(() => {
+      expect(result.current.conversation?.id).toBe('conv-live')
+      expect(TestWebSocket.latest).not.toBeNull()
+    })
+    const socket = TestWebSocket.latest!
+    const url = new URL(socket.url)
+    expect(url.origin).toBe('ws://localhost:8000')
+    expect(url.pathname).toBe('/api/chat/conv-live')
+    expect(url.searchParams.get('token')).toBe('signed-token')
+
+    act(() => socket.open())
+    act(() => socket.receive({ type: 'ready', conversation_id: 'conv-live', context: {} }))
+    await waitFor(() => expect(result.current.isConnected).toBe(true))
+
+    act(() => result.current.sendMessage('Help me shape my brand'))
+
+    expect(socket.sent).toEqual(['{"content":"Help me shape my brand"}'])
+    expect(result.current.messages.at(-1)).toMatchObject({
+      role: 'customer',
+      content: 'Help me shape my brand',
+    })
+
+    act(() => socket.receive({ type: 'chunk', content: 'Let’s define ' }))
+    expect(result.current.streamingContent).toBe('Let’s define ')
+
+    act(() => socket.receive({
+      type: 'done',
+      content: 'Let’s define your ideal customer.',
+      context: { conversation_stage: 'audience' },
+    }))
+
+    expect(result.current.messages.at(-1)).toMatchObject({
+      role: 'assistant',
+      content: 'Let’s define your ideal customer.',
+    })
+    expect(result.current.streamingContent).toBe('')
+    expect(result.current.isThinking).toBe(false)
+  })
+
+  it('reports a stable message instead of the raw server error when /state fails', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    chatMocks.state.mockRejectedValue(
+      new Error('column businesses.credit_balance does not exist'),
+    )
+
+    const { result } = renderHook(() => useAbijaChat({ businessId: 'b-1' }))
+
+    await waitFor(() => expect(result.current.error).not.toBeNull())
+    expect(result.current.error).toBe('We couldn’t load your workspace. Please try again.')
+    expect(result.current.error).not.toContain('credit_balance')
+    // The detail still reaches the console for whoever is debugging.
+    expect(consoleSpy).toHaveBeenCalled()
+    consoleSpy.mockRestore()
   })
 
   // --- 1. /state hydration -----------------------------------------------
@@ -437,6 +583,68 @@ describe('useAbijaChat — contract', () => {
       })
 
       expect(resume2).toHaveBeenCalledWith('b-1', { initial_idea: null })
+    })
+  })
+
+  describe('deferred onboarding resume', () => {
+    it('waits to start a fresh chat until the submitted onboarding context is ready', async () => {
+      const api: HookApi = {
+        state: vi.fn().mockResolvedValue(emptyStateFor('b-1')),
+        resume: vi.fn().mockResolvedValue({
+          conversation_id: 'conv-onboarded',
+          mode: 'new',
+          business_id: 'b-1',
+          context: {},
+          greeting: 'Tell me more about your business.',
+        }),
+        wsConnect: vi.fn(),
+      }
+
+      const h = makeHarness({
+        initialIdea: 'A coffee shop',
+        deferResume: true,
+        api,
+      })
+
+      await waitFor(() => {
+        expect(h.result.current.state?.business.id).toBe('b-1')
+      })
+      expect(api.resume).not.toHaveBeenCalled()
+
+      await act(async () => {
+        await h.result.current.startConversation(
+          'A coffee shop\n\nOptional details: CRM and customer acquisition channels',
+        )
+      })
+
+      expect(api.resume).toHaveBeenCalledWith('b-1', {
+        initial_idea: 'A coffee shop\n\nOptional details: CRM and customer acquisition channels',
+      })
+      expect(h.result.current.conversation?.id).toBe('conv-onboarded')
+    })
+
+    it('still resumes existing conversations without showing a fresh-start gate', async () => {
+      const api: HookApi = {
+        state: vi.fn().mockResolvedValue({
+          ...emptyStateFor('b-1'),
+          active_conversation: conversation('conv-existing'),
+        }),
+        resume: vi.fn().mockResolvedValue({
+          conversation_id: 'conv-existing',
+          mode: 'resumed',
+          business_id: 'b-1',
+          context: {},
+          greeting: null,
+        }),
+        wsConnect: vi.fn(),
+      }
+
+      const h = makeHarness({ deferResume: true, api })
+
+      await waitFor(() => {
+        expect(h.result.current.conversation?.id).toBe('conv-existing')
+      })
+      expect(api.resume).toHaveBeenCalledWith('b-1', { initial_idea: null })
     })
   })
 

@@ -1,5 +1,6 @@
 """FastAPI application: middleware, lifespan, error handling, router mounting."""
 
+import hashlib
 import json
 import uuid
 from contextlib import asynccontextmanager
@@ -16,6 +17,7 @@ from app import __version__
 from app.config import get_settings
 from app.deps import get_event_bus
 from app.logging import configure_logging, get_logger
+from app.rate_limit import check_rate_limit
 from app.routers import (
     agent_runs,
     assets,
@@ -24,6 +26,7 @@ from app.routers import (
     brands,
     businesses,
     chat,
+    concepts,
     delivery,
     health,
     projects,
@@ -98,6 +101,43 @@ app.add_middleware(
 
 
 @app.middleware("http")
+async def rate_limit(request: Request, call_next):
+    path = request.url.path
+    if path.startswith(("/health", "/docs", "/redoc", "/openapi")) or path == "/api/webhooks/paystack":
+        return await call_next(request)
+
+    auth = request.headers.get("authorization", "")
+    identity = (
+        hashlib.sha256(auth.encode()).hexdigest()[:32]
+        if auth
+        else (request.client.host if request.client else "anonymous")
+    )
+    expensive = (
+        path.startswith("/api/brands/generate")
+        or path.startswith("/api/websites/")
+        or path.startswith("/api/projects/")
+        and any(
+            part in path
+            for part in ("/site-builds", "/brand-kits", "/runs", "/approvals")
+        )
+    )
+    limit, window = (20, 60) if expensive else (300, 60)
+    allowed, retry_after = await check_rate_limit(
+        getattr(request.app.state, "redis", None),
+        f"{identity}:{'gen' if expensive else 'api'}",
+        limit=limit,
+        window_seconds=window,
+    )
+    if not allowed:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Too many requests. Please try again shortly."},
+            headers={"Retry-After": str(retry_after)},
+        )
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def request_context(request: Request, call_next):
     request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
     structlog.contextvars.bind_contextvars(request_id=request_id, path=request.url.path)
@@ -141,6 +181,7 @@ api_router.include_router(auth_adapter.router)
 api_router.include_router(businesses.router)
 api_router.include_router(brands.router)
 api_router.include_router(chat.router)
+api_router.include_router(concepts.router)
 api_router.include_router(billing.router)
 api_router.include_router(billing.webhook_router)
 api_router.include_router(reviews.internal_router)
@@ -191,12 +232,14 @@ async def agent_business_context(
             .scalars()
             .first()
         )
-        paid_order_stats = await db.execute(
+        # These are *platform* purchases of Cre8ive District packages, not the
+        # owner's sales. Never present them as business revenue.
+        platform_stats = await db.execute(
             select(func.count(Order.id), func.coalesce(func.sum(Order.amount), 0)).where(
-                Order.business_id == business_id, Order.status == "paid"
+                Order.business_id == business_id, Order.status.in_(("paid", "fulfilled"))
             )
         )
-        total_orders, total_revenue = paid_order_stats.one()
+        platform_purchase_count, platform_purchase_total = platform_stats.one()
         brand_summary = ""
         if brand:
             brand_summary = json.dumps(
@@ -212,11 +255,19 @@ async def agent_business_context(
             "has_brand": bool(brand and brand.status != "failed"),
             "brand_summary": brand_summary,
             "has_website": bool(website and website.status == "deployed"),
-            "website_url": website.deployment_url or "" if website else "",
+            "website_url": (website.deployment_url or "") if website else "",
             "website_page_count": len(website.pages or []) if website else 0,
-            "total_revenue": float(total_revenue),
-            "total_orders": total_orders,
-            "known_competitors": [],
+            "website_preview_url": (website.preview_url or "") if website else "",
+            # Explicitly platform-scoped, so the agent cannot mistake our order
+            # history for the owner's revenue.
+            "platform_purchase_count": int(platform_purchase_count),
+            "platform_purchase_total": float(platform_purchase_total),
+            # No consented owner commerce/sales integration exists yet.
+            "owner_sales_connected": False,
+            "owner_revenue": None,
+            "owner_order_count": None,
+            "known_competitors": None,
+            "known_competitors_available": False,
         }
 
 

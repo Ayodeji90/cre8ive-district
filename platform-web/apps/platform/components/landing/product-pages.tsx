@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PublicFooter } from "./public-footer";
 import { PublicHeader } from "./public-header";
 
 export interface ProductPageContent {
@@ -94,7 +95,7 @@ export function ProductPage({ content }: { content: ProductPageContent }) {
               {content.summary}
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
-              <Link href="/?start=idea#idea-builder" className="rounded-full bg-orange px-6 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-hover">
+              <Link href="/#idea-builder" className="rounded-full bg-orange px-6 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-orange-hover">
                 {content.cta} <span aria-hidden="true">→</span>
               </Link>
               <Link href="/#how-it-works" className="text-sm font-bold text-charcoal hover:text-orange-hover">
@@ -155,18 +156,12 @@ export function ProductPage({ content }: { content: ProductPageContent }) {
               You do not need a polished plan. Bring the idea and take the next step when you are ready.
             </p>
           </div>
-          <Link href="/?start=idea#idea-builder" className="inline-flex shrink-0 items-center justify-center rounded-full bg-orange px-6 py-3.5 text-sm font-bold text-white transition hover:bg-orange-hover">
+          <Link href="/#idea-builder" className="inline-flex shrink-0 items-center justify-center rounded-full bg-orange px-6 py-3.5 text-sm font-bold text-white transition hover:bg-orange-hover">
             Start with an idea <span aria-hidden="true" className="ml-2">→</span>
           </Link>
         </div>
       </section>
-      <footer className="border-t border-grey-200 px-5 py-7 sm:px-8">
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 text-xs text-grey-600 sm:flex-row sm:items-center sm:justify-between">
-          <Link href="/" className="font-extrabold tracking-[-0.05em] text-charcoal">Cre<span className="text-orange">8</span>ive District</Link>
-          <p>Brand, web, and business building—guided by Abija.</p>
-          <Link href="/sign-in?next=%2Fworkspace" className="font-semibold hover:text-orange-hover">Log in</Link>
-        </div>
-      </footer>
+      <PublicFooter />
     </main>
   );
 }

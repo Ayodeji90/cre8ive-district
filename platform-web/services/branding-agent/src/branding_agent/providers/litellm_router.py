@@ -65,6 +65,7 @@ class LiteLLMProvider:
         from litellm.exceptions import (
             APIConnectionError,
             InternalServerError,
+            NotFoundError,
             RateLimitError,
             ServiceUnavailableError,
             Timeout,
@@ -75,6 +76,7 @@ class LiteLLMProvider:
             (
                 APIConnectionError,
                 InternalServerError,
+                NotFoundError,
                 RateLimitError,
                 ServiceUnavailableError,
                 Timeout,

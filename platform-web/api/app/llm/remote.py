@@ -78,6 +78,51 @@ class BrandingAgentClient(AIService):
     async def extract_context(self, message_history: list[dict]) -> dict:
         return await self._post("/v1/chat/extract", {"message_history": message_history})
 
+    async def synthesize_business_concept(
+        self,
+        idea: str,
+        location: str,
+        sources: list[dict],
+        feedback: str | None = None,
+        business_context: dict | None = None,
+    ) -> dict:
+        return await self._post(
+            "/v1/business/concept",
+            {
+                "idea": idea,
+                "location": location,
+                "sources": sources,
+                "feedback": feedback,
+                "business_context": business_context or {},
+            },
+        )
+
+    async def analyze_intake(
+        self,
+        *,
+        business_id: str | None = None,
+        raw_brief: str | None = None,
+        structured_brief: dict | None = None,
+        conversation_history: list[dict] | None = None,
+        allow_name_generation: bool = False,
+    ) -> dict:
+        return await self._post(
+            "/v1/intake/analyze",
+            {
+                "business_id": business_id,
+                "raw_brief": raw_brief,
+                "structured_brief": structured_brief,
+                "conversation_history": conversation_history or [],
+                "allow_name_generation": allow_name_generation,
+            },
+        )
+
+    async def generate_strategy_package(self, brief: dict) -> dict:
+        return await self._post(
+            "/v1/brand/strategy-package",
+            {"schema_version": "1.0.0", "brief": brief},
+        )
+
     async def generate_strategy(
         self, description: str, industry: str, preferences: dict
     ) -> BrandStrategy:
@@ -121,6 +166,7 @@ class BrandingAgentClient(AIService):
         palette: PaletteResult,
         fonts: FontPair,
         logo_urls: list[str],
+        copy: BrandCopy | None = None,
     ) -> ValidationResult:
         result = await self._post(
             "/v1/brand/validate",
@@ -129,6 +175,7 @@ class BrandingAgentClient(AIService):
                 "palette": palette.model_dump(),
                 "fonts": fonts.model_dump(),
                 "logo_urls": logo_urls,
+                "copy": copy.model_dump() if copy is not None else {},
             },
         )
         return ValidationResult.model_validate(result)

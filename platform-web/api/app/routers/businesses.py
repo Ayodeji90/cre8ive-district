@@ -5,20 +5,21 @@ from collections.abc import Awaitable, Callable
 from functools import wraps
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
 from pydantic import BaseModel
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db import get_db
 from app.deps import get_ai
 from app.llm.base import AIService
-from app.models import Business, Conversation, NewConvSlot, User
+from app.models import Business, Conversation, NewConvSlot, Project, User
 from app.ownership import assert_business_owner
 from app.schemas.business import BusinessCreate, BusinessResponse, BusinessUpdate
 from app.schemas.workspace import ChatResumeResponse, WorkspaceStateResponse
 from app.services import chat as chat_service
+from app.services.project_bridge import sync_project_from_business
 from app.services.workspace import build_workspace_state
 
 
@@ -181,9 +182,38 @@ async def update_business(
     business = await assert_business_owner(db, business_id, user)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(business, field, value)
+    # Project profile fields are a compatibility projection; keep them in step
+    # transactionally instead of letting the two views drift.
+    await sync_project_from_business(db, business)
     await db.commit()
     await db.refresh(business)
     return business
+
+
+@router.delete("/{business_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_business(
+    business_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> Response:
+    """Delete a workspace and its dependent conversations and projections.
+
+    Brands, orders, credits, websites, and reviews cascade through their foreign
+    keys. Conversations are explicitly removed because their business link is
+    ``SET NULL`` to preserve unowned support history.
+    """
+    business = await assert_business_owner(db, business_id, user)
+    await db.execute(delete(Conversation).where(Conversation.business_id == business.id))
+    project_id = await db.scalar(
+        select(Project.id).where(Project.business_id == business.id)
+    )
+    if project_id is not None:
+        project = await db.get(Project, project_id)
+        if project is not None:
+            await db.delete(project)
+    await db.delete(business)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ---------------------------------------------------------------------------

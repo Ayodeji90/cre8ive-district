@@ -1,4 +1,10 @@
-"""Credit balance tracking and ledger transaction management."""
+"""Credit balance tracking and ledger transaction management.
+
+Every grant and reversal is idempotent when a reference is supplied, because
+payment webhooks and worker retries can deliver the same event more than once.
+Ledger writes can participate in a caller-owned transaction (``commit=False``)
+so order fulfilment records the payment, credits, and outbox work atomically.
+"""
 
 import uuid
 
@@ -27,6 +33,31 @@ async def get_credit_balance(db: AsyncSession, business_id: uuid.UUID) -> int:
     return business.credit_balance
 
 
+async def _locked_business(db: AsyncSession, business_id: uuid.UUID) -> Business:
+    business = await db.scalar(
+        select(Business).where(Business.id == business_id).with_for_update()
+    )
+    if business is None:
+        raise BusinessNotFound(f"Business not found: {business_id}")
+    return business
+
+
+async def _prior_transaction(
+    db: AsyncSession,
+    business_id: uuid.UUID,
+    *,
+    reference_id: str,
+    transaction_type: str,
+) -> CreditTransaction | None:
+    return await db.scalar(
+        select(CreditTransaction).where(
+            CreditTransaction.business_id == business_id,
+            CreditTransaction.reference_id == reference_id,
+            CreditTransaction.transaction_type == transaction_type,
+        )
+    )
+
+
 async def add_credits(
     db: AsyncSession,
     business_id: uuid.UUID,
@@ -35,14 +66,24 @@ async def add_credits(
     transaction_type: str,
     description: str,
     reference_id: str | None = None,
+    commit: bool = True,
 ) -> tuple[int, CreditTransaction]:
-    """Add credits to business balance and record ledger entry."""
+    """Add credits and record one ledger entry.
+
+    When ``reference_id`` is supplied the operation is idempotent: replaying it
+    returns the original ledger entry without increasing the balance again.
+    """
     if amount <= 0:
         raise ValueError("Amount to add must be positive")
 
-    business = await db.scalar(select(Business).where(Business.id == business_id).with_for_update())
-    if business is None:
-        raise BusinessNotFound(f"Business not found: {business_id}")
+    business = await _locked_business(db, business_id)
+
+    if reference_id:
+        prior = await _prior_transaction(
+            db, business_id, reference_id=reference_id, transaction_type=transaction_type
+        )
+        if prior is not None:
+            return business.credit_balance, prior
 
     business.credit_balance += amount
     transaction = CreditTransaction(
@@ -54,9 +95,10 @@ async def add_credits(
         reference_id=reference_id,
     )
     db.add(transaction)
-    await db.commit()
-    await db.refresh(transaction)
-    await db.refresh(business)
+    if commit:
+        await db.commit()
+        await db.refresh(transaction)
+        await db.refresh(business)
 
     log.info(
         "credits_added",
@@ -64,6 +106,57 @@ async def add_credits(
         amount=amount,
         balance=business.credit_balance,
         type=transaction_type,
+    )
+    return business.credit_balance, transaction
+
+
+async def reverse_credits(
+    db: AsyncSession,
+    business_id: uuid.UUID,
+    amount: int,
+    *,
+    description: str,
+    reference_id: str,
+    transaction_type: str = "refund",
+    commit: bool = True,
+) -> tuple[int, CreditTransaction]:
+    """Reverse previously granted credits, idempotently.
+
+    Credits already spent may leave the balance negative. That is deliberate:
+    the debt is visible in the ledger instead of silently making a refund look
+    fully recovered.
+    """
+    if amount <= 0:
+        raise ValueError("Amount to reverse must be positive")
+
+    business = await _locked_business(db, business_id)
+    prior = await _prior_transaction(
+        db, business_id, reference_id=reference_id, transaction_type=transaction_type
+    )
+    if prior is not None:
+        return business.credit_balance, prior
+
+    business.credit_balance -= amount
+    transaction = CreditTransaction(
+        business_id=business.id,
+        amount=-amount,
+        balance_after=business.credit_balance,
+        transaction_type=transaction_type,
+        description=description,
+        reference_id=reference_id,
+    )
+    db.add(transaction)
+    if commit:
+        await db.commit()
+        await db.refresh(transaction)
+        await db.refresh(business)
+
+    log.info(
+        "credits_reversed",
+        business_id=str(business.id),
+        amount=amount,
+        balance=business.credit_balance,
+        description=description,
     )
     return business.credit_balance, transaction
 
@@ -81,17 +174,11 @@ async def deduct_credits(
     if amount <= 0:
         raise ValueError("Amount to deduct must be positive")
 
-    business = await db.scalar(select(Business).where(Business.id == business_id).with_for_update())
-    if business is None:
-        raise BusinessNotFound(f"Business not found: {business_id}")
+    business = await _locked_business(db, business_id)
 
     if reference_id:
-        prior = await db.scalar(
-            select(CreditTransaction).where(
-                CreditTransaction.business_id == business_id,
-                CreditTransaction.reference_id == reference_id,
-                CreditTransaction.transaction_type == transaction_type,
-            )
+        prior = await _prior_transaction(
+            db, business_id, reference_id=reference_id, transaction_type=transaction_type
         )
         if prior is not None:
             return business.credit_balance, prior
@@ -123,6 +210,20 @@ async def deduct_credits(
         description=description,
     )
     return business.credit_balance, transaction
+
+
+async def granted_amount_for_reference(
+    db: AsyncSession, business_id: uuid.UUID, reference_id: str
+) -> int:
+    """Sum the positive ledger entries tied to an order reference."""
+    value = await db.scalar(
+        select(func.coalesce(func.sum(CreditTransaction.amount), 0)).where(
+            CreditTransaction.business_id == business_id,
+            CreditTransaction.reference_id == reference_id,
+            CreditTransaction.amount > 0,
+        )
+    )
+    return int(value or 0)
 
 
 async def list_transactions(

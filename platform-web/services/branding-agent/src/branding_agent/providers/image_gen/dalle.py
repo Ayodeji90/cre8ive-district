@@ -2,7 +2,6 @@
 
 import uuid
 
-import httpx
 import openai
 
 from branding_agent.logging import get_logger
@@ -54,10 +53,11 @@ class DalleProvider:
             if not image_url:
                 continue
 
-            async with httpx.AsyncClient(timeout=60) as client:
-                img_resp = await client.get(image_url)
-                img_resp.raise_for_status()
-                img_bytes = img_resp.content
+            from branding_agent.providers._download import download_bounded
+
+            img_bytes, content_type = await download_bounded(image_url)
+            if content_type not in ("image/png", "image/jpeg", "image/webp"):
+                raise RuntimeError("DALL-E returned an unsupported image type")
 
             r2_path = storage_path("logos", f"{uuid.uuid4().hex}.png")
             public_url = await self._storage.upload_bytes(r2_path, img_bytes, "image/png")

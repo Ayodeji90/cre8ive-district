@@ -54,11 +54,23 @@ async def render_brand_assets(db: AsyncSession, brand: Brand, storage: Storage) 
             "colors": brand.colors or {},
             "fonts": brand.fonts or {},
             "copy": brand.copy or {},
+            "selected_logo_asset_id": brand.selected_logo_asset_id,
         }
     )
     brand.logo_urls = rendered["logo_urls"]
     brand.guidelines_pdf = rendered["guidelines_pdf"]
     brand.kit_zip_url = rendered["kit_zip_url"]
+    package = dict(brand.brand_package or {})
+    package["rendered_assets"] = {
+        "guidelines_pdf": brand.guidelines_pdf,
+        "kit_zip_url": brand.kit_zip_url,
+    }
+    package["identity"] = {
+        "logo_assets": brand.logo_urls,
+        "palette": brand.colors,
+        "fonts": brand.fonts,
+    }
+    brand.brand_package = package
     if brand.status == "generating":
         brand.status = "draft"
     await db.commit()

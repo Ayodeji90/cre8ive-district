@@ -72,6 +72,7 @@ class BrandKitResponse(BaseModel):
 
     id: uuid.UUID
     project_id: uuid.UUID
+    brand_id: uuid.UUID | None = None
     version: int
     brand_name: str | None
     tagline: str | None
@@ -98,9 +99,6 @@ class BrandKitUpdate(BaseModel):
     typography_json: dict[str, Any] | None = None
     logo_svg: str | None = None
     offer_tiers_json: dict[str, Any] | None = None
-    status: Literal["generating", "ready_for_review", "approved", "superseded", "failed"] | None = (
-        None
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -118,6 +116,7 @@ class SiteBuildResponse(BaseModel):
     sandbox_id: str | None
     preview_url: str | None
     published_r2_path: str | None
+    published_url: str | None = None
     pages: list[dict[str, Any]]
     lighthouse: dict[str, Any] | None
     build_status: str
@@ -179,6 +178,7 @@ class AgentRunResponse(BaseModel):
     project_id: uuid.UUID
     user_id: uuid.UUID
     goal: str
+    external_run_id: str | None = None
     credits_budget: int
     credits_used: int
     max_iterations: int

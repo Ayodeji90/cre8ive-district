@@ -414,7 +414,32 @@ async def test_brand_generation_requires_paid_order(client, customer, session_fa
         "/api/brands/generate", json={"business_id": business["id"]}, headers=headers
     )
     assert created.status_code == 201, created.text
-    assert created.json()["status"] == "draft"
+    body = created.json()
+    # Generation is a durable job now, not long inline work in the request.
+    assert body["status"] == "generating"
+    brand_id = uuid.UUID(body["id"])
+
+    # A retry returns the same job rather than creating a duplicate version.
+    again = await client.post(
+        "/api/brands/generate", json={"business_id": business["id"]}, headers=headers
+    )
+    assert again.status_code == 201, again.text
+    assert again.json()["id"] == str(brand_id)
+
+    async with session_factory() as db:
+        reviews = (await db.execute(select(Review))).scalars().all()
+        assert reviews == []
+
+    from app.services.brand_gen import generate_brand
+    from tests.conftest import FakeAIService
+
+    async with session_factory() as db:
+        brand = await generate_brand(
+            db, FakeAIService(), uuid.UUID(business["id"]), order_id=None
+        )
+        assert brand.status == "ready_for_review"
+        assert brand.validation["passed"] is True
+        assert brand.id == brand_id
 
     async with session_factory() as db:
         reviews = (await db.execute(select(Review))).scalars().all()

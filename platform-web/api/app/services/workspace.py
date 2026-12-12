@@ -15,6 +15,7 @@ from app.models.business import Business
 from app.models.conversation import Conversation
 from app.models.project import AgentRun, ApprovalItem, BrandKit, Project, SiteBuild
 from app.models.website import Website
+from app.schemas.project import SiteBuildResponse
 from app.schemas.workspace import (
     BrandSummary,
     ConversationSummary,
@@ -148,6 +149,13 @@ async def build_workspace_state(
             .all()
         )
         pending_approval_count = len(pending_approvals)
+
+    if latest_site_build is not None:
+        latest_site_build = SiteBuildResponse.model_validate(latest_site_build)
+        if latest_site_build.sandbox_id:
+            latest_site_build.preview_url = (
+                f"/api/websites/preview/{latest_site_build.sandbox_id}/index"
+            )
 
     return WorkspaceStateResponse(
         business=business,

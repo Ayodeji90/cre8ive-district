@@ -30,7 +30,7 @@ screen actually consumes, and the order in which the apps can safely become one.
 | platform | 3001 | `/sign-in` | public | `(auth)` group. Reads `idea`/`next`; authenticated visitors redirect to the resolved destination (default `/workspace`). Passes a sanitised `callbackUrl` to `AuthForm` and a switch link that carries the same params. |
 | platform | 3001 | `/sign-up` | public | Same behaviour as `/sign-in`. |
 | platform | 3001 | `/welcome` | session | `(auth)` group. New-account landing from Auth.js. Forwards `callbackUrl`/`idea` to the resolved destination (default `/workspace`) instead of redirecting to a bare `/`. |
-| platform | 3001 | `/api/auth/[...nextauth]` | public | Auth.js handlers (Resend magic link + Google). |
+| platform | 3001 | `/api/auth/[...nextauth]` | public | Auth.js handlers (Resend magic link + Google; local test provider only in development on loopback). |
 | admin | 3002 | `/` | public (scaffold) | Internal review/ops shell; no auth or data yet. Deliberately not part of the customer app. |
 
 ### 1.2 Journey now
@@ -44,6 +44,7 @@ product page ──"Start with an idea"──▶  /?start=idea#start
 platform /  ──session──▶  /workspace
 platform /  ──idea handoff + no session──▶  /sign-up or /sign-in?next=/workspace&idea=…
 platform /sign-in?idea=…  ──magic link / Google──▶  /workspace?idea=…   (sanitised callbackUrl)
+platform /sign-in  ──local test login (development + loopback only)──▶  /workspace
                           └─ brand-new account ──▶  /welcome?callbackUrl=…&idea=…  ──▶  /workspace?idea=…
 platform /workspace  ──/state → /chat/resume──▶  existing conversation or fresh conversation seeded once with `idea`
 ```
@@ -84,6 +85,14 @@ Auth pages now compute the post-auth destination once
 Google button both use that value, so the returned session lands on the workspace with the
 idea intact. `/welcome` forwards the same params for brand-new accounts instead of redirecting
 to a bare `/`.
+
+The **Continue as local test user** option is available only under `next dev`. Its Auth.js
+provider is not registered outside `NODE_ENV=development`, and its authorization handler
+accepts only loopback hosts. The platform dev script binds to `127.0.0.1` so the no-credential
+provider is not exposed to other machines. It uses a synthetic local identity and does not
+create a persisted API user. The sign-in flow works without the API, but loading or changing
+workspace data still requires the platform API and any corresponding backend records. This is
+for local evaluation only and must not be used as a production authentication method.
 
 **Still missing (blocked on the backend decision):** resolving "the idea I typed" to the same
 `Project` on the next visit. That needs the canonical record plus a stable identifier the
@@ -267,7 +276,11 @@ Status of the findings recorded before sprint 1, plus what is still open.
 | Connection pill on mobile | The pill used `hidden sm:inline-flex`, so phone-sized viewports showed no connection state at all. | **Fixed.** Always rendered; the label is visually hidden below `sm` and announced via `role="status"` + `aria-label`, leaving the status dot visible at 390 px without header overflow. |
 | Business switcher keyboard | Enter/Space opened the menu, but Escape did not close it, including with focus inside the menu. | **Fixed.** Escape closes from the trigger or any menu item and returns focus to the trigger; focus outline remains visible. |
 | Mobile | Workspace is desktop-first with a mobile tab switch; dropdown, banner and top-up dialogs need a mobile/keyboard pass. | Partly open — at 390×844 the banner, retry button, header and switcher were verified (no horizontal overflow, retry reachable in the viewport); the top-up dialog still needs the same pass. |
-| Low bandwidth | No request timeouts in `ApiClient`; a stalled fetch leaves a perpetual loading state. | Open — needs backend/contract work, listed as follow-up. |
+| Low bandwidth | No request timeouts in `ApiClient`; a stalled fetch leaves a perpetual loading state. | **Fixed.** `ApiClient` aborts at `timeoutMs` (default `DEFAULT_REQUEST_TIMEOUT_MS`, 30 s; `websitesApi` generation calls get 180 s) and throws `ApiTimeoutError`, distinguishable from a caller's own abort. The loading pane additionally escalates at 8 s with **Try again**, because 30 s of "Loading…" is still too long to sit through. |
+| Workspace states | "Not loaded" read as "failed": a zero-business account saw a load error, and the details rail reported "Nothing pending" / "No tasks running" from absent data — hiding a real approval. | **Fixed.** `WorkspaceHomeStatus` (`loading` / `no-business` / `error` / `ready`) drives both the pane and the rail; the rail renders `—` plus a note until state loads, and a zero-business account gets a create CTA. |
+| Workspace retry | The error card had no retry, and a `/state` failure left the only retry in the chat pane, off-screen on mobile. | **Fixed.** A separate `reloadToken` re-runs `/state` → `/chat/resume` (distinct from the approval `retry`); the error card and the escalated loading state both offer **Try again**. |
+| Error copy | Thrown errors were shown verbatim, e.g. `column businesses.credit_balance does not exist`. | **Fixed.** `failureMessage()` logs the detail and returns stable copy; the chat error banner carries `role="alert"`. |
+| Website status card | `truncate` clipped "Website generation failed" into ordinary neutral styling. | **Fixed.** Values wrap, and a failed status renders in the attention colour in both the card and the rail. |
 
 ---
 
@@ -284,7 +297,8 @@ Code:
   `(workspace)` (`/workspace` + full-screen layout). `/` is now a redirect entry point.
 - `sign-in`, `sign-up`, `welcome`, `/workspace` and `/` accept and preserve `idea` + `next`.
 - `AuthForm` takes `callbackUrl` and a param-preserving switch link; magic link and Google both
-  return to the workspace with the idea.
+  return to the workspace with the idea. A synthetic local test provider is restricted to
+  development and loopback hosts.
 - Marketing header gains a "Sign in" link to the platform; the waitlist success state offers
   "Start your workspace with this idea" when a business description was submitted.
 - `Business` is declared once in `@cre8ive/types` in the API's wire shape; `api-client`

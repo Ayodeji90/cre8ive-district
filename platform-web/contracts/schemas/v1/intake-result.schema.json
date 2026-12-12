@@ -43,6 +43,18 @@
       "items": {
         "$ref": "#/$defs/clarificationQuestion"
       }
+    },
+    "optional_suggestions": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/clarificationQuestion"
+      }
+    },
+    "required_overflow_count": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
     }
   },
   "allOf": [

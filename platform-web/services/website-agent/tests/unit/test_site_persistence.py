@@ -36,3 +36,6 @@ async def test_site_persistence_lifecycle():
     fetched_after_deploy = await repo.get_site(site_id)
     assert fetched_after_deploy.status == "deployed"
     assert fetched_after_deploy.deployment_json["live_url"] == "https://test.cre8ive.ng"
+
+    await repo.save_deployment_by_key("publish:site:1", site_id, deployment)
+    assert await repo.get_deployment_by_key("publish:site:1") == deployment

@@ -5,47 +5,68 @@ import Link from "next/link"
 import { signOut, useSession } from "next-auth/react"
 import { useSearchParams } from "next/navigation"
 import {
+  ApiError,
+  approvalsApi,
   billingApi,
   businessesApi,
+  conceptsApi,
   websitesApi,
   type Business,
   type ApprovalItem,
+  type BusinessConceptStatus,
 } from "@cre8ive/api-client"
 import { useAbijaChat } from "../../hooks/use-abija-chat"
 import { ChatWindow } from "../chat/chat-window"
-import { BrandPreviewPane } from "../chat/brand-preview-pane"
+import { BrandPreviewPane, type StudioDeckTab } from "../chat/brand-preview-pane"
 import { TopUpModal } from "../billing/topup-modal"
+import { WorkspaceOnboarding } from "./workspace-onboarding"
+import { WorkspaceDetailsRail } from "./workspace-details-rail"
+import { WorkspaceHome, type WorkspaceHomeStatus } from "./workspace-home"
 
 interface AbijaWorkspaceProps {
-  /** Legacy prop kept for backward compat with the workspace page; the hook is
-  now driven by `businessId` + `?idea=` parsed from the URL. */
   initialIdea?: string
-  /** Explicit business id to drive. When omitted, falls back to the session
-  context's business id (backward compat). The hook itself is keyed to this
-  value. */
   businessId?: string
 }
 
-export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspaceProps) {
+export function AbijaWorkspace({
+  businessId: explicitBusinessId,
+  initialIdea: initialIdeaProp,
+}: AbijaWorkspaceProps) {
   const { data: session, status: sessionStatus } = useSession()
   const searchParams = useSearchParams()
-  const initialIdea = (searchParams?.get("idea")?.trim() ?? "") || undefined
+  const initialIdea =
+    (searchParams?.get("idea")?.trim() ?? initialIdeaProp?.trim() ?? "") || undefined
 
-  // Derive the driving business id: explicit prop wins, then session-context
-  // legacy fallback, then null (no workspace).
   const sessionBusinessId =
     session?.accessToken
-      ? (session as unknown as Record<string, unknown>).business_id as string | undefined | null
+      ? ((session as unknown as Record<string, unknown>).business_id as string | undefined | null)
       : undefined
-  const businessId = explicitBusinessId || sessionBusinessId || null
+  const derivedBusinessId = explicitBusinessId || sessionBusinessId || null
+  const [selectedBusinessId, setSelectedBusinessId] = useState<string | null>(null)
+  const businessId = selectedBusinessId ?? derivedBusinessId
+  const sessionUser = session?.user as Record<string, unknown> | undefined
 
-  // ---- workspace-local state (hydrated from useAbijaChat.state) ----
-  const [mobileTab, setMobileTab] = useState<"chat" | "preview">("chat")
+  // ---- workspace-local UI state ----
+  const [mobileTab, setMobileTab] = useState<"chat" | "home" | "build" | "vault">("chat")
+  const [workspaceView, setWorkspaceView] = useState<"home" | "build">("home")
+  const [studioTab, setStudioTab] = useState<StudioDeckTab>("website")
   const [isLaunching, setIsLaunching] = useState(false)
   const [isTopUpOpen, setIsTopUpOpen] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [isSubmittingOnboarding, setIsSubmittingOnboarding] = useState(false)
+  const [onboardingError, setOnboardingError] = useState<string | null>(null)
   const switcherButtonRef = useRef<HTMLButtonElement>(null)
+  const chatInputRef = useRef<HTMLTextAreaElement>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const [stateReloadKey, setStateReloadKey] = useState(0)
+  const [approvalAction, setApprovalAction] = useState<{
+    id: string
+    decision: "approved" | "rejected"
+  } | null>(null)
+  const [approvalErrors, setApprovalErrors] = useState<Record<string, string>>({})
+  // A state flag is not enough to stop a double click in the same tick, so the
+  // in-flight decision is also tracked in a ref.
+  const approvalInFlightRef = useRef<string | null>(null)
 
   // Business switcher
   const [myBusinesses, setMyBusinesses] = useState<Business[]>([])
@@ -56,58 +77,68 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
   const [businessFormError, setBusinessFormError] = useState<string | null>(null)
   const [isCreatingBusiness, setIsCreatingBusiness] = useState(false)
 
-  // Website deployment tracking (legacy status text still shown in preview pane)
+  // Website deployment tracking
   const [deployedUrl, setDeployedUrl] = useState<string | null>(null)
-  const [websiteStatus, setWebsiteStatus] = useState<string>("Drafting in Chat")
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  // null until a real status arrives; "Drafting in Chat" is a claim, not a default.
+  const [websiteStatus, setWebsiteStatus] = useState<string | null>(null)
   const [websiteError, setWebsiteError] = useState<string | null>(null)
   const [websiteAttempts, setWebsiteAttempts] = useState(0)
   const [websiteLastAttempt, setWebsiteLastAttempt] = useState<string | null>(null)
+  const [conceptStatus, setConceptStatus] = useState<BusinessConceptStatus | null>(null)
+  const [conceptFeedback, setConceptFeedback] = useState("")
+  const [conceptActionError, setConceptActionError] = useState<string | null>(null)
+  const [isConceptActionPending, setIsConceptActionPending] = useState(false)
 
-  // ---- ordered load: /state → /chat/resume (initial_idea only on fresh) ----
+  // ---- ordered load: /state → /chat/resume ----
   const {
     state,
     conversation,
     pendingApprovals,
     recentApprovals,
+    messages,
+    streamingContent,
+    context,
+    isThinking,
+    isConnected,
+    error: chatError,
     retry,
     sendMessage,
+    startConversation,
   } = useAbijaChat({
     businessId: businessId ?? "",
     initialIdea: initialIdea || null,
+    deferResume: true,
+    reloadToken: stateReloadKey,
   })
 
-  // Hydration mirrors from state fed back into workspace locals so the preview
-  // pane and credit badge keep working with the same shape they had before.
   const credits = state?.business?.credit_balance
   const currentBusiness = myBusinesses.find((b) => b.id === businessId)
   const businessName =
     state?.business?.name ??
-    (((session?.user as unknown) as Record<string, unknown>).business_name as string | undefined) ??
+    (sessionUser?.business_name as string | undefined) ??
     undefined
 
-  // Sync live credit balance from billing API whenever business changes or on
-  // reconnect, but prefer the value we got from /state if present.
+  // Sync live credit balance
   useEffect(() => {
     if (!businessId) return
     let cancelled = false
     billingApi
       .credits(businessId)
-      .then((res) => {
-        if (!cancelled && res?.balance !== undefined) {
-          // Only refresh from the API if state hasn't already given us a fresh
-          // value this cycle; the state.credit_balance is authoritative from the
-          // workspace contract.
-        }
+      .then(() => {
+        // state.business.credit_balance is authoritative
       })
       .catch(() => {
         if (!cancelled) {
           setLoadError("We couldn’t load your credit balance. Check your connection and try again.")
         }
       })
-    return () => { cancelled = true }
-  }, [businessId])
+    return () => {
+      cancelled = true
+    }
+  }, [businessId, reloadKey])
 
-  // Website deployment status polling (legacy behaviour preserved).
+  // Website deployment status polling
   useEffect(() => {
     if (!businessId) return
     let cancelled = false
@@ -121,13 +152,18 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
           setWebsiteLastAttempt(res.last_attempt_at ?? null)
           if (res?.deployment_url && res.status === "deployed") {
             setDeployedUrl(res.deployment_url)
-            setWebsiteStatus("Website Deployed & Live ✓")
+            setPreviewUrl(null)
+            setWebsiteStatus("Website Deployed & Live")
             setWebsiteError(null)
           } else if (res?.status === "failed") {
+            setDeployedUrl(null)
             setWebsiteStatus("Website generation failed")
-            setWebsiteError(res.last_error ?? "Website generation failed. Retry the job or contact support.")
+            setWebsiteError(
+              res.last_error ?? "Website generation failed. Retry the job or contact support."
+            )
           } else if (res?.status) {
-            setWebsiteStatus(res.status === "failed" ? "Website generation failed" : `Website ${res.status}`)
+            setDeployedUrl(null)
+            setWebsiteStatus(`Website ${res.status}`)
             setWebsiteError(res.last_error ?? null)
           }
         })
@@ -137,24 +173,63 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
     }
     tick()
     const timer = window.setInterval(tick, 2500)
-    return () => { cancelled = true; window.clearInterval(timer) }
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
   }, [businessId])
 
-  // Sync website status text from the state's latest_site_build / website
-  // projection when available (FastAPI uses `build_status` + `published_r2_path`).
+  useEffect(() => {
+    if (!businessId) {
+      setConceptStatus(null)
+      return
+    }
+    let cancelled = false
+    const refresh = () => {
+      conceptsApi.getStatus(businessId).then((result) => {
+        if (!cancelled) setConceptStatus(result)
+      }).catch(() => undefined)
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 4000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [businessId, reloadKey])
+
+  const handleConceptDecision = useCallback(async (decision: "approved" | "revise") => {
+    const concept = conceptStatus?.concept
+    if (!businessId || !concept) return
+    setIsConceptActionPending(true)
+    setConceptActionError(null)
+    try {
+      await conceptsApi.decide(businessId, concept.id, decision, conceptFeedback.trim() || undefined)
+      setConceptFeedback("")
+      setConceptStatus(await conceptsApi.getStatus(businessId))
+    } catch (error) {
+      setConceptActionError(error instanceof Error ? error.message : "Could not update this concept.")
+    } finally {
+      setIsConceptActionPending(false)
+    }
+  }, [businessId, conceptFeedback, conceptStatus])
+
+  // Sync website status from state projection
   useEffect(() => {
     const build = state?.latest_site_build
     const website = state?.website
     if (website?.deployment_url) {
       setDeployedUrl(website.deployment_url)
-    } else if (build?.published_r2_path) {
-      setDeployedUrl(build.published_r2_path)
-    } else if (build?.preview_url) {
-      setDeployedUrl(build.preview_url)
+    } else {
+      setDeployedUrl(null)
     }
+    setPreviewUrl(build?.preview_url ?? null)
     if (build) {
-      if (build.build_status === "deployed") {
-        setWebsiteStatus("Website Deployed & Live ✓")
+      if (build.build_status === "published" && (build.published_url || website?.deployment_url)) {
+        setDeployedUrl(build.published_url ?? website?.deployment_url ?? null)
+        setWebsiteStatus("Website Deployed & Live")
+      } else if (build.build_status === "published") {
+        setWebsiteStatus("Website deployed; URL unavailable")
       } else {
         setWebsiteStatus(`Website ${build.build_status}`)
       }
@@ -181,12 +256,15 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
     refreshBusinesses()
   }, [refreshBusinesses, businessId, reloadKey])
 
-  // ---- approval labels (pure derivation, matches UI rules) ----
-  // FastAPI encodes a pending approval as `decision: null` (no "pending" literal).
+  // ---- approval labels ----
   function approvalLabel(item: ApprovalItem): string {
     if (item.decision === null) return "Needs Your OK"
     if (item.decision === "approved" && item.executed_at === null) return "Approved — Executing"
-    if (item.decision === "approved" && item.executed_at != null && item.execution_status === "succeeded")
+    if (
+      item.decision === "approved" &&
+      item.executed_at != null &&
+      item.execution_status === "succeeded"
+    )
       return "Completed"
     if (item.decision === "approved" && item.execution_status === "failed") return "Execution Failed"
     if (item.decision === "rejected") return "Rejected"
@@ -207,13 +285,18 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
     setIsLaunching(true)
     setWebsiteError(null)
     setWebsiteStatus("Website queued")
-    sendMessage("Yes, launch my brand and deploy my website! 🚀")
+    setStudioTab("website")
+    sendMessage("Yes, launch my brand and deploy my website!")
     try {
       const isRetry = websiteStatus === "Website generation failed"
       const res = isRetry
         ? await websitesApi.retry(businessId)
         : await websitesApi.generateAndDeploy(businessId)
-      setWebsiteStatus(res?.status === "queued" ? "Website queued" : `Website ${res?.status ?? "status unavailable"}`)
+      setWebsiteStatus(
+        res?.status === "queued"
+          ? "Website queued"
+          : `Website ${res?.status ?? "status unavailable"}`
+      )
     } catch (err) {
       console.error("Website launch error:", err)
       setWebsiteStatus("Website launch failed")
@@ -225,96 +308,229 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
 
   const handleNewConversation = useCallback(() => {
     setDeployedUrl(null)
-    setWebsiteStatus("Drafting in Chat")
+    setPreviewUrl(null)
+    setWebsiteStatus(null)
     setWebsiteError(null)
     setWebsiteAttempts(0)
     setWebsiteLastAttempt(null)
     setReloadKey((k) => k + 1)
   }, [])
 
-  const handleSelectBusiness = useCallback(() => {
+  const handleSelectBusiness = useCallback((nextBusinessId: string) => {
+    setSelectedBusinessId(nextBusinessId)
     setIsBusinessMenuOpen(false)
     setIsBusinessFormOpen(false)
     setBusinessFormError(null)
     setDeployedUrl(null)
-    setWebsiteStatus("Drafting in Chat")
+    setPreviewUrl(null)
+    setWebsiteStatus(null)
     setWebsiteError(null)
     setWebsiteAttempts(0)
     setWebsiteLastAttempt(null)
     setReloadKey((k) => k + 1)
   }, [])
 
-  const handleCreateBusiness = useCallback(async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const name = newBusinessName.trim()
-    if (!name) return
-    setIsCreatingBusiness(true)
-    setBusinessFormError(null)
-    try {
-      const business = await businessesApi.create({
-        name,
-        industry: newBusinessIndustry.trim() || undefined,
+  const handleCreateBusiness = useCallback(
+    async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault()
+      const name = newBusinessName.trim()
+      if (!name) return
+      setIsCreatingBusiness(true)
+      setBusinessFormError(null)
+      try {
+        const business = await businessesApi.create({
+          name,
+          industry: newBusinessIndustry.trim() || undefined,
+        })
+        setMyBusinesses((current) => [
+          business,
+          ...current.filter((item) => item.id !== business.id),
+        ])
+        setSelectedBusinessId(business.id)
+        setIsBusinessMenuOpen(false)
+        setIsBusinessFormOpen(false)
+        setNewBusinessName("")
+        setNewBusinessIndustry("")
+        setDeployedUrl(null)
+        setPreviewUrl(null)
+        setWebsiteStatus(null)
+        setWebsiteError(null)
+        setWebsiteAttempts(0)
+        setWebsiteLastAttempt(null)
+        setReloadKey((k) => k + 1)
+      } catch (err) {
+        // A thrown error can name a DB column or a failing endpoint; log that
+        // and keep the form copy stable.
+        console.error("[workspace] creating a workspace failed", err)
+        setBusinessFormError(
+          err instanceof TypeError
+            ? "We couldn’t reach the server. Check your connection and try again."
+            : "We couldn’t create this workspace. Try again in a moment."
+        )
+      } finally {
+        setIsCreatingBusiness(false)
+      }
+    },
+    [newBusinessName, newBusinessIndustry]
+  )
+
+  const handleOnboardingSubmit = useCallback(
+    async (idea: string) => {
+      if (!businessId) {
+        setOnboardingError("Your business workspace isn’t ready yet. Please refresh and try again.")
+        return
+      }
+
+      setIsSubmittingOnboarding(true)
+      setOnboardingError(null)
+      try {
+        const response = await startConversation(idea, businessId)
+        if (!response) {
+          setOnboardingError("We couldn’t start your workspace. Please try submitting again.")
+        }
+      } catch (error) {
+        console.error("Workspace onboarding failed:", error)
+        setOnboardingError("We couldn’t save your details. Please try again.")
+      } finally {
+        setIsSubmittingOnboarding(false)
+      }
+    },
+    [businessId, startConversation]
+  )
+
+  // Approve/Reject POST the decision, then re-read /state so the item moves
+  // from "Needs Your OK" to "Recent Decisions" with the server's verdict.
+  const handleApprovalDecision = useCallback(
+    async (item: ApprovalItem, decision: "approved" | "rejected") => {
+      const projectId = state?.project_id
+      if (!projectId) {
+        setApprovalErrors((prev) => ({
+          ...prev,
+          [item.id]: "This workspace isn’t linked to a project yet, so this item can’t be decided here.",
+        }))
+        return
+      }
+      if (approvalInFlightRef.current) return
+      approvalInFlightRef.current = item.id
+
+      setApprovalAction({ id: item.id, decision })
+      setApprovalErrors((prev) => {
+        const next = { ...prev }
+        delete next[item.id]
+        return next
       })
-      setMyBusinesses((current) => [business, ...current.filter((item) => item.id !== business.id)])
-      setIsBusinessMenuOpen(false)
-      setIsBusinessFormOpen(false)
-      setNewBusinessName("")
-      setNewBusinessIndustry("")
-      setDeployedUrl(null)
-      setWebsiteStatus("Drafting in Chat")
-      setWebsiteError(null)
-      setWebsiteAttempts(0)
-      setWebsiteLastAttempt(null)
-      setReloadKey((k) => k + 1)
-    } catch (err) {
-      setBusinessFormError(err instanceof Error ? err.message : "Could not create this workspace.")
-    } finally {
-      setIsCreatingBusiness(false)
-    }
-  }, [newBusinessName, newBusinessIndustry])
 
-  const handleApprove = useCallback(() => {
-    // The approval mutate endpoint lives in the backend; here we optimistically
-    // refresh the workspace by bumping the reload key so /state re-fetches.
+      try {
+        await approvalsApi.decide(projectId, item.id, decision)
+        setStateReloadKey((k) => k + 1)
+      } catch (err) {
+        // A thrown error can name an endpoint or a status line; log that and
+        // keep the card copy stable.
+        console.error("[workspace] deciding an approval failed", err)
+        const status = err instanceof ApiError ? err.status : 0
+        if (status === 404 || status === 409) {
+          setApprovalErrors((prev) => ({
+            ...prev,
+            [item.id]: "This item was already decided or no longer exists. Refreshing your approvals.",
+          }))
+          setStateReloadKey((k) => k + 1)
+        } else {
+          setApprovalErrors((prev) => ({
+            ...prev,
+            [item.id]:
+              decision === "approved"
+                ? "We couldn’t approve this item. Check your connection and try again."
+                : "We couldn’t reject this item. Check your connection and try again.",
+          }))
+        }
+      } finally {
+        approvalInFlightRef.current = null
+        setApprovalAction(null)
+      }
+    },
+    [state?.project_id]
+  )
+
+  // Re-runs every workspace read: /state → /chat/resume, the business list and
+  // the credit balance. Distinct from `retry`, which retries one approval.
+  const handleRetryWorkspace = useCallback(() => {
+    setLoadError(null)
+    setStateReloadKey((k) => k + 1)
     setReloadKey((k) => k + 1)
   }, [])
 
-  const handleReject = useCallback(() => {
-    setReloadKey((k) => k + 1)
+  const openBusinessForm = useCallback(() => {
+    setIsBusinessMenuOpen(true)
+    setIsBusinessFormOpen(true)
+    setBusinessFormError(null)
   }, [])
 
-  // Brand/context shape still passed to BrandPreviewPane under the old contract.
-  const brandContext = state?.latest_brand_kit ? { conversation_stage: "brand", ready_to_generate: true } : { conversation_stage: "greeting", ready_to_generate: false }
+  const showOnboarding =
+    !!businessId &&
+    state?.business.id === businessId &&
+    !state.active_conversation &&
+    !conversation
+
+  const mergedContext = {
+    ...context,
+    business_name: context.business_name || businessName,
+    industry: context.industry || currentBusiness?.industry || undefined,
+    ready_to_generate: Boolean(context.ready_to_generate || state?.latest_brand_kit),
+  }
+  const workflow = [
+    { label: "Understand your business", done: Boolean(state?.business.description || context.description) },
+    { label: "Create your brand", done: Boolean(state?.latest_brand_kit) },
+    { label: "Build your website", done: Boolean(deployedUrl) },
+  ]
+  const currentWorkflowStep = workflow.findIndex((step) => !step.done)
+  const currentFocus =
+    pendingApprovals.length > 0
+      ? "Review an item that needs your OK"
+      : currentWorkflowStep === 0
+        ? "Get to know your business"
+        : currentWorkflowStep === 1
+          ? "Shape your brand identity"
+          : currentWorkflowStep === 2
+            ? "Create your business website"
+            : "Your website is live"
+  const openWorkspaceView = (view: "home" | "build") => {
+    setWorkspaceView(view)
+    setMobileTab(view)
+  }
+  // "No business", "still loading" and "the load failed" must not all read as
+  // an error, so the pane is told which one it is.
+  const workspaceStatus: WorkspaceHomeStatus = !businessId
+    ? "no-business"
+    : state
+      ? "ready"
+      : loadError || chatError
+        ? "error"
+        : "loading"
 
   return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-cream">
-      {/* Top Navigation Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-grey-200 bg-white px-4 sm:px-6">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="text-lg font-extrabold tracking-[-0.08em] text-charcoal">
+    <div className="flex h-screen w-full flex-col overflow-hidden bg-[#101114]">
+      {/* Top Studio Bar */}
+      <header className="flex min-h-[60px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#151619] px-4 py-2 text-white sm:px-6 lg:h-[60px] lg:flex-nowrap lg:py-0">
+        {/* Left: Wordmark + Workspace Switcher */}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Link
+            href="/"
+            className="shrink-0 text-base sm:text-lg font-extrabold tracking-[-0.07em] text-white"
+          >
             Cre<span className="text-orange">8</span>ive District
           </Link>
-          <span
-            role="status"
-            aria-label={conversation ? "Abija connected" : "Abija reconnecting"}
-            className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold sm:px-2.5 ${
-              conversation ? "bg-orange/10 text-orange-hover" : "bg-grey-100 text-grey-500"
-            }`}
-            title={conversation ? "Connected to Abija" : "Connection lost — reconnecting"}
-          >
-            <span className={`size-1.5 rounded-full ${conversation ? "bg-orange animate-pulse" : "bg-grey-400"}`} />
-            <span className="hidden sm:inline" aria-hidden="true">
-              {conversation ? "Abija connected" : "Abija reconnecting"}
-            </span>
+
+          <span className="hidden sm:inline text-zinc-600" aria-hidden="true">
+            /
           </span>
 
           {/* Business Workspace Switcher */}
-          <div className="relative">
+          <div className="relative min-w-0">
             <button
               ref={switcherButtonRef}
               type="button"
               onClick={() => setIsBusinessMenuOpen((v) => !v)}
-              className="flex items-center gap-1.5 rounded-lg border border-grey-200 bg-grey-50 px-2.5 py-1 text-xs font-medium text-charcoal hover:bg-grey-100 transition-all cursor-pointer max-w-[200px]"
+              className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-zinc-100 transition hover:border-white/20 hover:bg-white/10 cursor-pointer max-w-[180px] sm:max-w-[230px]"
               title="Switch business workspace"
               aria-haspopup="true"
               aria-expanded={isBusinessMenuOpen}
@@ -326,20 +542,31 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
                 }
               }}
             >
-              <span className="truncate font-semibold">
-                {currentBusiness?.name ?? businessName ?? (state?.business?.name ?? "My Workspace")}
+              <span className="size-2 shrink-0 rounded-full bg-orange" aria-hidden="true" />
+              <span className="truncate">
+                {currentBusiness?.name ?? businessName ?? "My Workspace"}
               </span>
-              <svg className="size-3.5 text-grey-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg
+                className="size-3.5 shrink-0 text-zinc-400"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                aria-hidden="true"
+              >
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
               </svg>
             </button>
 
             {isBusinessMenuOpen && (
               <>
-                <div className="fixed inset-0 z-40" aria-hidden="true" onClick={() => setIsBusinessMenuOpen(false)} />
+                <div
+                  className="fixed inset-0 z-40"
+                  aria-hidden="true"
+                  onClick={() => setIsBusinessMenuOpen(false)}
+                />
                 <div
                   id="business-switcher-menu"
-                  className="absolute left-0 mt-1.5 w-64 rounded-xl border border-grey-200 bg-white p-1.5 shadow-lg z-50 animate-in fade-in zoom-in-95 duration-100"
+                  className="absolute left-0 z-50 mt-2 w-72 rounded-2xl border border-grey-200 bg-white p-2 shadow-[0_20px_50px_rgba(38,31,20,0.14)]"
                   onKeyDown={(event) => {
                     if (event.key === "Escape") {
                       event.stopPropagation()
@@ -348,12 +575,12 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
                     }
                   }}
                 >
-                  <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-grey-400">
-                    My Businesses
+                  <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-grey-400">
+                    Your Businesses
                   </div>
-                  <div className="max-h-56 overflow-y-auto space-y-0.5">
+                  <div className="max-h-56 space-y-0.5 overflow-y-auto">
                     {myBusinesses.length === 0 ? (
-                      <div className="px-2.5 py-2 text-xs text-grey-500">No businesses yet</div>
+                      <div className="px-2.5 py-2 text-xs text-grey-600">No businesses yet</div>
                     ) : (
                       myBusinesses.map((biz) => {
                         const isCurrent = biz.id === businessId
@@ -361,34 +588,49 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
                           <button
                             key={biz.id}
                             type="button"
-                            onClick={() => handleSelectBusiness()}
-                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
-                              isCurrent ? "bg-orange/10 font-bold text-orange" : "text-charcoal hover:bg-grey-50"
+                            onClick={() => handleSelectBusiness(biz.id)}
+                            className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition-colors cursor-pointer ${
+                              isCurrent
+                                ? "bg-orange-light font-bold text-orange-hover"
+                                : "text-charcoal hover:bg-cream/60"
                             }`}
                           >
-                            <div className="truncate min-w-0 pr-2">
-                              <div className="truncate font-medium">{biz.name}</div>
-                              <div className="text-[10px] text-grey-400">
-                                {biz.industry || "General"} · {biz.credit_balance ?? credits} credits
+                            <div className="min-w-0 flex-1 pr-2">
+                              <div className="truncate font-semibold">{biz.name}</div>
+                              <div className="text-[10px] text-grey-500">
+                                {biz.industry || "General"} · {biz.credit_balance ?? credits ?? 0} credits
                               </div>
                             </div>
-                            {isCurrent && <span className="text-orange text-xs">✓</span>}
+                            {isCurrent && (
+                              <svg className="size-4 shrink-0 text-orange" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                <path
+                                  fillRule="evenodd"
+                                  d="M16.704 5.29a1 1 0 010 1.42l-7.5 7.5a1 1 0 01-1.414 0l-3.5-3.5a1 1 0 111.414-1.42L8.5 12.086l6.793-6.796a1 1 0 011.411 0z"
+                                  clipRule="evenodd"
+                                />
+                              </svg>
+                            )}
                           </button>
                         )
                       })
                     )}
                   </div>
-                  <div className="mt-1 border-t border-grey-100 pt-1">
+
+                  <div className="mt-1.5 border-t border-grey-100 pt-1.5">
                     <button
                       type="button"
-                      onClick={() => { setIsBusinessFormOpen((v) => !v); setBusinessFormError(null) }}
-                      className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-orange hover:bg-orange/5 transition-colors"
+                      onClick={() => {
+                        setIsBusinessFormOpen((v) => !v)
+                        setBusinessFormError(null)
+                      }}
+                      className="flex w-full items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-bold text-orange-hover transition-colors hover:bg-orange-light cursor-pointer"
                     >
-                      <span>+</span> {isBusinessFormOpen ? "Cancel setup" : "Set up a business"}
+                      <span>+</span> {isBusinessFormOpen ? "Cancel setup" : "New business workspace"}
                     </button>
+
                     {isBusinessFormOpen && (
-                      <form onSubmit={handleCreateBusiness} className="space-y-2 px-2.5 pb-2 pt-1">
-                        <label className="block text-[11px] font-medium text-grey-600">
+                      <form onSubmit={handleCreateBusiness} className="space-y-2.5 px-2.5 pb-2 pt-1.5">
+                        <label className="block text-[11px] font-semibold text-grey-600">
                           Business name
                           <input
                             autoFocus
@@ -397,28 +639,30 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
                             value={newBusinessName}
                             onChange={(e) => setNewBusinessName(e.target.value)}
                             placeholder="e.g. Lagos Threads"
-                            className="mt-1 w-full rounded-md border border-grey-200 px-2 py-1.5 text-xs text-charcoal outline-none focus:border-orange"
+                            className="mt-1 w-full rounded-lg border border-grey-200 px-2.5 py-1.5 text-xs text-charcoal outline-none focus:border-orange"
                           />
                         </label>
-                        <label className="block text-[11px] font-medium text-grey-600">
+                        <label className="block text-[11px] font-semibold text-grey-600">
                           Industry <span className="font-normal text-grey-400">(optional)</span>
                           <input
                             maxLength={80}
                             value={newBusinessIndustry}
                             onChange={(e) => setNewBusinessIndustry(e.target.value)}
                             placeholder="e.g. Fashion"
-                            className="mt-1 w-full rounded-md border border-grey-200 px-2 py-1.5 text-xs text-charcoal outline-none focus:border-orange"
+                            className="mt-1 w-full rounded-lg border border-grey-200 px-2.5 py-1.5 text-xs text-charcoal outline-none focus:border-orange"
                           />
                         </label>
                         {businessFormError && (
-                          <p role="alert" className="text-[11px] text-red-600">{businessFormError}</p>
+                          <p role="alert" className="text-[11px] text-error">
+                            {businessFormError}
+                          </p>
                         )}
                         <button
                           type="submit"
                           disabled={isCreatingBusiness || !newBusinessName.trim()}
-                          className="w-full rounded-md bg-orange px-2 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                          className="w-full rounded-lg bg-orange px-3 py-2 text-xs font-bold text-white transition hover:bg-orange-hover disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                         >
-                          {isCreatingBusiness ? "Creating workspace…" : "Create workspace"}
+                          {isCreatingBusiness ? "Creating…" : "Create workspace"}
                         </button>
                       </form>
                     )}
@@ -429,53 +673,123 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
           </div>
         </div>
 
-        {/* Mobile Tab Toggle */}
-        <div className="flex sm:hidden rounded-lg bg-grey-100 p-0.5 text-xs font-semibold">
+        <nav aria-label="Workspace navigation" className="hidden items-center gap-1 lg:flex">
+          <button
+            type="button"
+            onClick={() => openWorkspaceView("home")}
+            aria-current={workspaceView === "home" ? "page" : undefined}
+            className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+              workspaceView === "home" ? "bg-white/10 text-white" : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            Home
+          </button>
+          <button
+            type="button"
+            onClick={() => openWorkspaceView("build")}
+            aria-current={workspaceView === "build" ? "page" : undefined}
+            className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+              workspaceView === "build" ? "bg-white/10 text-white" : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            Build
+          </button>
+        </nav>
+
+        {/* Mobile workspace tabs */}
+        <nav
+          aria-label="Workspace panels"
+          className="order-3 flex basis-full justify-center rounded-xl border border-white/10 bg-white/5 p-0.5 text-[11px] font-semibold lg:order-none lg:hidden lg:basis-auto"
+        >
           <button
             type="button"
             onClick={() => setMobileTab("chat")}
-            className={`rounded-md px-3 py-1 transition-all ${
-              mobileTab === "chat" ? "bg-white text-charcoal shadow-2xs" : "text-grey-600"
+            aria-current={mobileTab === "chat" ? "page" : undefined}
+            className={`rounded-lg px-3 py-1 transition-all cursor-pointer ${
+              mobileTab === "chat" ? "bg-zinc-700 text-white shadow-2xs" : "text-zinc-400"
             }`}
           >
-            Chat
+            Abija
           </button>
           <button
             type="button"
-            onClick={() => setMobileTab("preview")}
-            className={`rounded-md px-3 py-1 transition-all ${
-              mobileTab === "preview" ? "bg-white text-charcoal shadow-2xs" : "text-grey-600"
+            onClick={() => openWorkspaceView("home")}
+            aria-current={mobileTab === "home" ? "page" : undefined}
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 transition-all cursor-pointer ${
+              mobileTab === "home" ? "bg-zinc-700 text-white shadow-2xs" : "text-zinc-400"
             }`}
           >
-            Brand Deck
+            Home
           </button>
-        </div>
+          <button
+            type="button"
+            onClick={() => openWorkspaceView("build")}
+            aria-current={mobileTab === "build" ? "page" : undefined}
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 transition-all cursor-pointer ${
+              mobileTab === "build" ? "bg-zinc-700 text-white shadow-2xs" : "text-zinc-400"
+            }`}
+          >
+            Build
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("vault")}
+            aria-current={mobileTab === "vault" ? "page" : undefined}
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1 transition-all cursor-pointer ${
+              mobileTab === "vault" ? "bg-zinc-700 text-white shadow-2xs" : "text-zinc-400"
+            }`}
+          >
+            Vault
+            {pendingApprovals.length > 0 && (
+              <span className="size-1.5 rounded-full bg-orange" aria-label="Pending approvals" />
+            )}
+          </button>
+        </nav>
 
         {/* Right Actions */}
-        <div className="flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-2 sm:gap-2.5">
+          {pendingApprovals.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setStudioTab("approvals")
+                openWorkspaceView("build")
+              }}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-orange/30 bg-orange/10 px-3 py-1.5 text-xs font-bold text-orange transition hover:bg-orange/15 cursor-pointer"
+            >
+              <span className="size-1.5 rounded-full bg-orange animate-pulse" />
+              {pendingApprovals.length} needs OK
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setIsTopUpOpen(true)}
             disabled={!businessId}
-            className="flex items-center gap-2 rounded-full border border-grey-200 bg-white px-3 py-1 text-xs font-semibold text-charcoal shadow-2xs hover:border-orange hover:bg-orange/5 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-            title="Click to view plans & buy credits"
+            className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white transition hover:border-orange hover:bg-white/10 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            title="View plans & top up credits"
           >
-            <span className="text-orange font-bold">⚡ {credits !== null && credits !== undefined ? credits : "—"}</span> credits
-            <span className="text-[10px] text-grey-400 font-normal">+ Top up</span>
+            <span className="font-bold text-orange">
+              {credits !== null && credits !== undefined ? credits : "—"}
+            </span>
+            <span className="hidden sm:inline text-grey-600">credits</span>
+            <span className="text-[11px] font-bold text-orange-hover">+</span>
           </button>
+
           <button
             type="button"
             onClick={handleNewConversation}
-            className="rounded-lg border border-grey-200 bg-white px-3 py-1.5 text-xs font-semibold text-charcoal hover:bg-grey-50 shadow-2xs transition-all"
+            className="hidden sm:inline-flex items-center rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-zinc-100 transition hover:bg-white/10 cursor-pointer"
           >
             + New Brand
           </button>
+
           {session?.user && (
             <button
               type="button"
               onClick={() => signOut({ callbackUrl: "/sign-in" })}
-              className="flex size-8 items-center justify-center rounded-full bg-charcoal text-xs font-bold text-white shadow-2xs hover:ring-2 hover:ring-orange/40"
-              title="Sign out"
+              className="flex size-8 items-center justify-center rounded-full bg-zinc-700 text-xs font-bold text-white transition hover:ring-2 hover:ring-orange/40 cursor-pointer"
+              title={`Signed in as ${session.user.email ?? "Founder"} · Click to sign out`}
               aria-label="Sign out"
             >
               {(session.user.name ?? session.user.email ?? "U").charAt(0).toUpperCase()}
@@ -484,58 +798,163 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
         </div>
       </header>
 
+      {/* Connection / Load Error Banner */}
       {loadError && (
-        <div role="alert" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-error/20 bg-error/5 px-4 py-2 text-xs text-charcoal sm:px-6">
+        <div
+          role="alert"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-error/20 bg-error/5 px-4 py-2 text-xs text-charcoal sm:px-6"
+        >
           <span>{loadError}</span>
           <button
             type="button"
-            onClick={() => { setLoadError(null); setReloadKey((k) => k + 1) }}
-            className="rounded-md border border-grey-300 bg-white px-2.5 py-1 text-xs font-semibold text-charcoal hover:bg-grey-50"
+            onClick={() => {
+              setLoadError(null)
+              setReloadKey((k) => k + 1)
+            }}
+            className="rounded-lg border border-grey-200 bg-white px-2.5 py-1 text-xs font-semibold text-charcoal hover:bg-grey-100 cursor-pointer"
           >
             Try again
           </button>
         </div>
       )}
 
-      {/* Pending approvals banner */}
-      {pendingApprovals.length > 0 && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-orange/20 bg-orange/5 px-4 py-2 text-xs text-charcoal sm:px-6">
-          <span className="font-semibold uppercase tracking-wider text-orange">Needs Your OK</span>
-          <span className="text-grey-500">{pendingApprovals.length} waiting</span>
-        </div>
-      )}
-
-      {/* Main Split Screen Area */}
-      <div className="flex flex-1 overflow-hidden">
-        {/* Left: Conversational Chat Stream */}
-        <div
-          className={`flex-1 h-full min-w-0 ${
-            mobileTab === "preview" ? "hidden sm:flex sm:w-7/12" : "flex sm:w-7/12"
+      {/* Three-part project workspace: Abija, project canvas, and business resources. */}
+      <div className="flex min-h-0 flex-1 overflow-hidden bg-[#101114]">
+        <aside
+          aria-label="Abija assistant and workflow"
+          className={`min-h-0 min-w-0 flex-col border-r border-white/10 lg:flex lg:w-[380px] lg:shrink-0 xl:w-[420px] ${
+            mobileTab === "chat" ? "flex w-full" : "hidden"
           }`}
         >
-          <ChatWindow
-            messages={conversation ? [{ id: conversation.conversation_id, role: "assistant" as const, content: conversation.greeting ?? "", createdAt: new Date().toISOString(), isStreaming: false }] : []}
-            streamingContent=""
-            context={brandContext as never}
-            isThinking={false}
-            isConnected={!!conversation}
-            error={null}
-            onSendMessage={sendMessage}
-            onRestartChat={handleNewConversation}
-          />
-        </div>
+          <div className="shrink-0 border-b border-white/10 bg-[#151619] p-4 text-white">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="flex size-8 items-center justify-center rounded-full bg-orange/15 text-xs font-bold text-orange">
+                  A
+                </span>
+                <div>
+                  <p className="text-xs font-semibold">Abija <span className="font-normal text-zinc-400">· AI Agent</span></p>
+                  <p className="mt-0.5 flex items-center gap-1.5 text-[10px] text-zinc-400">
+                    <span className={`size-1.5 rounded-full ${isConnected ? "bg-emerald-400" : "bg-amber-400"}`} />
+                    {isConnected ? "Connected" : "Connecting"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleNewConversation}
+                className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[10px] font-medium text-zinc-300 transition hover:bg-white/5"
+              >
+                New brief
+              </button>
+            </div>
 
-        {/* Right: Live Brand Preview */}
-        <div
-          className={`h-full sm:w-5/12 sm:flex flex-col ${
-            mobileTab === "chat" ? "hidden" : "w-full flex"
-          }`}
+            <div className="mt-4 rounded-xl border border-white/10 bg-[#1B1C20] p-3">
+              <p className="text-[10px] font-medium text-zinc-400">Current focus</p>
+              <p className="mt-1 text-xs font-semibold text-zinc-100">{currentFocus}</p>
+            </div>
+
+            <div className="mt-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[11px] font-semibold text-zinc-200">Task workflow</h2>
+                <span className="text-[10px] text-zinc-500">Build</span>
+              </div>
+              <ol className="mt-2 space-y-1">
+                {workflow.map((step, index) => {
+                  const isCurrent = !step.done && index === currentWorkflowStep
+                  return (
+                    <li
+                      key={step.label}
+                      className={`flex items-center gap-2.5 rounded-lg px-2 py-2 text-[11px] ${
+                        isCurrent ? "bg-white/5 text-white" : step.done ? "text-zinc-300" : "text-zinc-500"
+                      }`}
+                    >
+                      <span
+                        className={`flex size-4 shrink-0 items-center justify-center rounded-full border text-[9px] ${
+                          step.done
+                            ? "border-emerald-400 bg-emerald-400 text-zinc-950"
+                            : isCurrent
+                              ? "border-orange text-orange"
+                              : "border-zinc-600 text-zinc-500"
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {step.done ? "✓" : index + 1}
+                      </span>
+                      <span className="flex-1">{step.label}</span>
+                      {isCurrent && <span className="text-[9px] uppercase tracking-wide text-orange">Now</span>}
+                    </li>
+                  )
+                })}
+              </ol>
+            </div>
+          </div>
+
+          <div className="min-h-0 flex-1">
+            <ChatWindow
+              messages={messages}
+              streamingContent={streamingContent}
+              context={mergedContext}
+              isThinking={isThinking}
+              isConnected={isConnected}
+              error={chatError}
+              onSendMessage={sendMessage}
+              onRestartChat={handleNewConversation}
+              onInputRef={(input) => {
+                chatInputRef.current = input
+              }}
+            />
+          </div>
+        </aside>
+
+        <main
+          aria-label="Workspace home"
+          className={`min-h-0 min-w-0 flex-col ${
+            mobileTab === "home" ? "flex w-full" : "hidden"
+          } ${workspaceView === "home" ? "lg:flex lg:flex-1" : "lg:hidden"}`}
+        >
+          <WorkspaceHome
+            state={state}
+            conceptStatus={conceptStatus}
+            conceptFeedback={conceptFeedback}
+            conceptActionError={conceptActionError}
+            conceptActionPending={isConceptActionPending}
+            onConceptFeedbackChange={setConceptFeedback}
+            onApproveConcept={() => void handleConceptDecision("approved")}
+            onReviseConcept={() => void handleConceptDecision("revise")}
+            status={workspaceStatus}
+            websiteStatus={websiteStatus}
+            deployedUrl={deployedUrl}
+            previewUrl={previewUrl}
+            pendingApprovalCount={pendingApprovals.length}
+            activeRunCount={state?.active_runs.length ?? 0}
+            isConnected={isConnected}
+            errorMessage={loadError ?? chatError}
+            onRetry={handleRetryWorkspace}
+            onCreateBusiness={openBusinessForm}
+            onOpenBuild={(tab) => {
+              setStudioTab(tab)
+              openWorkspaceView("build")
+            }}
+            onOpenChat={() => {
+              setMobileTab("chat")
+              window.setTimeout(() => chatInputRef.current?.focus(), 0)
+            }}
+          />
+        </main>
+
+        <main
+          aria-label="Project canvas"
+          className={`min-h-0 min-w-0 flex-col ${
+            mobileTab === "build" ? "flex w-full" : "hidden"
+          } ${workspaceView === "build" ? "lg:flex lg:flex-1" : "lg:hidden"}`}
         >
           <BrandPreviewPane
-            context={brandContext as never}
+            context={mergedContext}
             onLaunch={handleLaunch}
             isLaunching={isLaunching}
             deployedUrl={deployedUrl}
+            previewUrl={previewUrl}
             websiteStatus={websiteStatus}
             websiteError={websiteError}
             websiteAttempts={websiteAttempts}
@@ -545,48 +964,29 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
             recentApprovals={recentApprovals}
             approvalLabel={approvalLabel}
             isActionable={isActionable}
-            onApprove={handleApprove}
-            onReject={handleReject}
+            onApprove={(item) => void handleApprovalDecision(item, "approved")}
+            onReject={(item) => void handleApprovalDecision(item, "rejected")}
+            approvalAction={approvalAction}
+            approvalErrors={approvalErrors}
             onRetry={retry}
+            activeTab={studioTab}
+            onTabChange={setStudioTab}
+          />
+        </main>
+
+        <div className={`min-h-0 min-w-0 lg:flex lg:w-[250px] lg:shrink-0 xl:w-[280px] ${
+          mobileTab === "vault" ? "flex w-full" : "hidden"
+        }`}>
+          <WorkspaceDetailsRail
+            state={state}
+            status={workspaceStatus}
+            websiteStatus={websiteStatus}
+            deployedUrl={deployedUrl}
+            pendingApprovalCount={pendingApprovals.length}
+            activeRunCount={state?.active_runs.length ?? 0}
           />
         </div>
       </div>
-
-      {/* Approval detail panel (rendered inline under the preview pane on desktop) */}
-      {(pendingApprovals.length > 0 || recentApprovals.length > 0) && (
-        <div className="flex shrink-0 flex-col border-t border-grey-200 bg-white sm:max-h-64 sm:overflow-y-auto">
-          {pendingApprovals.length > 0 && (
-            <div className="flex flex-col border-b border-grey-100 px-4 py-2 sm:px-6">
-              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-grey-400">Needs Your OK</div>
-              {pendingApprovals.map((item) => (
-                <ApprovalRow
-                  key={item.id}
-                  item={item}
-                  label={approvalLabel(item)}
-                  onApprove={() => handleApprove()}
-                  onReject={() => handleReject()}
-                  onRetry={() => retry(item.id)}
-                />
-              ))}
-            </div>
-          )}
-          {recentApprovals.length > 0 && (
-            <div className="flex flex-col border-t border-grey-100 px-4 py-2 sm:px-6">
-              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-grey-400">Recent</div>
-              {recentApprovals.map((item) => (
-                <ApprovalRow
-                  key={item.id}
-                  item={item}
-                  label={approvalLabel(item)}
-                  onApprove={() => handleApprove()}
-                  onReject={() => handleReject()}
-                  onRetry={() => retry(item.id)}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Credit Top-Up Modal */}
       <TopUpModal
@@ -596,48 +996,16 @@ export function AbijaWorkspace({ businessId: explicitBusinessId }: AbijaWorkspac
         userEmail={session?.user?.email || "founder@cre8ivedistrict.com"}
         currentBalance={credits ?? 0}
       />
-    </div>
-  )
-}
 
-// ---------------------------------------------------------------------------
-// Tiny inline approval row (keeps the approval state machine in the workspace
-// without reaching into a non-existent hook action object)
-// ---------------------------------------------------------------------------
-
-interface ApprovalRowProps {
-  item: ApprovalItem
-  label: string
-  onApprove: () => void
-  onReject: () => void
-  onRetry: () => void
-}
-
-function ApprovalRow({ item, label, onApprove, onReject, onRetry }: ApprovalRowProps) {
-  return (
-    <div className="flex items-start gap-3 border-b border-grey-50 px-3 py-2 last:border-0">
-      <div className="min-w-0 flex-1">
-        <div className="text-xs font-medium text-charcoal">{item.action_type}</div>
-        <div className="text-[11px] text-grey-500">{item.summary}</div>
-        <div className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-grey-400">{label}</div>
-      </div>
-      <div className="flex shrink-0 items-center gap-1.5">
-        {item.decision === null && (
-          <>
-            <button type="button" onClick={onApprove} className="rounded-md bg-green-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-green-700">
-              Approve
-            </button>
-            <button type="button" onClick={onReject} className="rounded-md border border-grey-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-charcoal hover:bg-grey-50">
-              Reject
-            </button>
-          </>
-        )}
-        {(item.decision === "approved" && item.execution_status === "failed") && (
-          <button type="button" onClick={onRetry} className="rounded-md bg-orange px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-orange/90">
-            Retry
-          </button>
-        )}
-      </div>
+      {/* Brand-Matched Onboarding Modal */}
+      {showOnboarding && (
+        <WorkspaceOnboarding
+          initialIdea={initialIdea}
+          isSubmitting={isSubmittingOnboarding}
+          error={onboardingError}
+          onSubmit={handleOnboardingSubmit}
+        />
+      )}
     </div>
   )
 }

@@ -4,7 +4,9 @@ import enum
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field
+import re
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 def utc_now() -> datetime:
@@ -36,6 +38,8 @@ class TypographyPair(BaseModel):
 
 
 class BrandInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     brand_id: UUID = Field(default_factory=uuid4)
     name: str
     tagline: str = ""
@@ -43,17 +47,52 @@ class BrandInput(BaseModel):
     palette: BrandPalette = Field(default_factory=BrandPalette)
     typography: TypographyPair = Field(default_factory=TypographyPair)
 
+    @field_validator("logo_svg")
+    @classmethod
+    def validate_logo_svg(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if len(value.encode("utf-8")) > 50_000:
+            raise ValueError("logo_svg exceeds 50 KB")
+        return value
+
+    @field_validator("palette")
+    @classmethod
+    def validate_palette(cls, value: "BrandPalette") -> "BrandPalette":
+        for name in ("primary", "secondary", "accent", "neutral_900", "neutral_700", "neutral_100", "bg", "surface"):
+            if not re.fullmatch(r"#[0-9A-Fa-f]{6}", getattr(value, name)):
+                raise ValueError(f"Palette {name} must use #RRGGBB")
+        return value
+
 
 class BusinessInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     business_id: UUID = Field(default_factory=uuid4)
     name: str
     description: str
     industry: str = ""
     services: list[str] = Field(default_factory=list)
-    location: str = "Lagos, Nigeria"
-    whatsapp_number: str = "2348000000000"
+    location: str = ""
+    whatsapp_number: str = ""
     email: str = ""
     social_links: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("whatsapp_number")
+    @classmethod
+    def validate_whatsapp(cls, value: str) -> str:
+        value = value.strip()
+        if value and not re.fullmatch(r"[1-9][0-9]{6,14}", value):
+            raise ValueError("whatsapp_number must contain 7-15 digits without + or spaces")
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        value = value.strip()
+        if value and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+            raise ValueError("email must be a valid email address")
+        return value
 
 
 class SectionSpec(BaseModel):
@@ -89,7 +128,9 @@ class QualityIssue(BaseModel):
 
 class QualityReport(BaseModel):
     passed: bool
-    score: int  # 0 - 100 estimated lighthouse
+    score: int | None = None
+    policy_version: str = "deterministic-v1"
+    tool_version: str = "website-quality-checker/1"
     issues: list[QualityIssue] = Field(default_factory=list)
     timestamp: datetime = Field(default_factory=utc_now)
 
@@ -106,10 +147,14 @@ class DeploymentResult(BaseModel):
 
 
 class GenerateWebsiteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     business: BusinessInput
     brand: BrandInput
     theme: ThemeType | None = None
     subdomain: str | None = None
+    custom_domain: str | None = None
+    idempotency_key: str | None = Field(default=None, max_length=200)
 
 
 class GenerateWebsiteResponse(BaseModel):

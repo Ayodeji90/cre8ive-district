@@ -188,6 +188,8 @@ async def chat_socket(
                         conversation_id=str(conversation.id),
                         exc_info=True,
                     )
+                    await db.rollback()
+                    await db.refresh(conversation)
                     await websocket.send_json(
                         {"type": "error", "detail": "Abija could not reply. Please try again."}
                     )

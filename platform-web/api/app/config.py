@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     BRANDING_AGENT_URL: str = "http://localhost:8001"
     BRANDING_AGENT_API_KEY: str = ""
 
+    # Public market research search (Tavily-compatible Search API)
+    TAVILY_API_KEY: str = ""
+
     # Website Agent service
     WEBSITE_AGENT_URL: str = "http://localhost:8002"
     WEBSITE_AGENT_API_KEY: str = ""

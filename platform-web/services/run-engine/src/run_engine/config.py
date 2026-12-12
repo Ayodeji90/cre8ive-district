@@ -18,12 +18,14 @@ class Settings(BaseSettings):
     USE_IN_MEMORY_EVENTS: bool = True
 
     # LLM for task planning
-    OPENROUTER_API_KEY: str = ""
-    OPENROUTER_API_BASE: str = "https://openrouter.ai/api/v1"
-    PLANNER_MODEL: str = "anthropic/claude-sonnet-4"
+    NVIDIA_NIM_API_KEY: str = ""
+    NVIDIA_NIM_MODELS: str = ""
+    NVIDIA_NIM_MODEL: str = ""
+    NVIDIA_NIM_API_BASE: str = "https://integrate.api.nvidia.com/v1"
     PLANNER_TEMPERATURE: float = 0.3
     PLANNER_MAX_TOKENS: int = 4096
     AI_STUB: bool = True
+    NVIDIA_NIM_TIMEOUT_SECONDS: float = 45.0
 
     # Agent Loop parameters
     ITERATION_DELAY_SECONDS: float = 1.0
@@ -42,8 +44,10 @@ class Settings(BaseSettings):
         if self.ENV == "production":
             if self.AI_STUB:
                 raise ValueError("AI_STUB must be False in production.")
-            if not self.OPENROUTER_API_KEY:
-                raise ValueError("OPENROUTER_API_KEY is required in production.")
+            if not self.NVIDIA_NIM_API_KEY:
+                raise ValueError("NVIDIA_NIM_API_KEY is required in production.")
+            if not self.nvidia_nim_models:
+                raise ValueError("NVIDIA_NIM_MODELS must contain at least one model.")
             if self.USE_IN_MEMORY_REPO:
                 raise ValueError(
                     "USE_IN_MEMORY_REPO must be False in production (PostgreSQL required)."
@@ -59,6 +63,13 @@ class Settings(BaseSettings):
             if not self.PLATFORM_API_KEY:
                 raise ValueError("PLATFORM_API_KEY is required in production.")
         return self
+
+    @property
+    def nvidia_nim_models(self) -> list[str]:
+        models = [model.strip() for model in self.NVIDIA_NIM_MODELS.split(",") if model.strip()]
+        if models:
+            return models
+        return [self.NVIDIA_NIM_MODEL.strip()] if self.NVIDIA_NIM_MODEL.strip() else []
 
     model_config = {
         "env_file": "../../../.env",

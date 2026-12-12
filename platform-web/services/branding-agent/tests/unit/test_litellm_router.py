@@ -6,6 +6,7 @@ import pytest
 from litellm.exceptions import (
     APIConnectionError,
     InternalServerError,
+    NotFoundError,
     RateLimitError,
     ServiceUnavailableError,
     Timeout,
@@ -63,6 +64,7 @@ def response(content="generated", model="test-model"):
     [
         APIConnectionError,
         InternalServerError,
+        pytest.param(NotFoundError, id="model-not-found"),
         RateLimitError,
         ServiceUnavailableError,
         Timeout,
@@ -92,8 +94,8 @@ async def test_complete_retries_with_same_context_and_schema_on_next_provider() 
     assert result.output_tokens == 7
     assert result.cost_usd == 0.001
     assert [call["model"] for call in router.calls] == [
-        "branding-groq",
-        "branding-nvidia_nim",
+        "branding-groq-test-model",
+        "branding-nvidia_nim-test-model",
     ]
     assert all(call["messages"] is messages for call in router.calls)
     assert all(call["response_format"] is BriefOutput for call in router.calls)
@@ -109,7 +111,7 @@ async def test_complete_uses_requested_deployment_and_reports_its_model() -> Non
         model="nvidia_nim/test-model",
     )
 
-    assert router.calls[0]["model"] == "branding-nvidia_nim"
+    assert router.calls[0]["model"] == "branding-nvidia_nim-test-model"
     assert result.model == "test-model"
 
 

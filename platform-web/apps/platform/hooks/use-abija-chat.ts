@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { getSession } from 'next-auth/react'
 import {
   chatApi,
   businessesApi,
@@ -55,6 +56,14 @@ export interface UseAbijaChatOptions {
    * it is sent as null.
    */
   initialIdea?: string | null
+  /** Load workspace state first, but wait for onboarding before starting a fresh chat. */
+  deferResume?: boolean
+  /**
+   * Bump to re-run the ordered `/state` → `/chat/resume` load for the current
+   * business (used by the workspace's "Try again" affordance). Unrelated to
+   * `retry`, which retries a failed approval execution.
+   */
+  reloadToken?: number
 }
 
 /** The resume response normalized with a convenient `id` alias. */
@@ -92,12 +101,26 @@ export interface UseAbijaChatReturn {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * Customer-facing copy for a failed call. Thrown errors carry internals — a
+ * column name, a status line, sometimes a fragment of a stack — so the detail
+ * is logged for whoever is debugging and the reader gets a stable sentence.
+ *
+ * `action` completes "We couldn’t ___", e.g. "load your workspace".
+ */
+function failureMessage(action: string, error: unknown): string {
+  console.error(`[abija-chat] failed to ${action}`, error)
+  return error instanceof TypeError
+    ? 'We couldn’t reach the server. Check your connection and try again.'
+    : `We couldn’t ${action}. Please try again.`
+}
+
 // ---------------------------------------------------------------------------
 // Hook
 // ---------------------------------------------------------------------------
 
 export function useAbijaChat(opts: UseAbijaChatOptions): UseAbijaChatReturn {
-  const { businessId, api, initialIdea: explicitIdea } = opts
+  const { businessId, api, initialIdea: explicitIdea, deferResume = false, reloadToken = 0 } = opts
 
   // Memoized so the load effect below does not re-fire on every render when no
   // test override is provided.
@@ -119,6 +142,11 @@ export function useAbijaChat(opts: UseAbijaChatOptions): UseAbijaChatReturn {
   const [conversation, setConversation] = useState<AbijaConversation | null>(null)
   const [pendingApprovals, setPendingApprovals] = useState<ApprovalItem[]>([])
   const [recentApprovals, setRecentApprovals] = useState<ApprovalItem[]>([])
+  const [chatMessages, setChatMessages] = useState<ChatMessageItem[]>([])
+  const [streamingContent, setStreamingContent] = useState('')
+  const [isThinking, setIsThinking] = useState(false)
+  const [isConnected, setIsConnected] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   // The retry flag itself is not read yet; the workspace surfaces retry from
   // the approval's execution_status, so only the setter is used.
   const [, setFailedApprovalIds] = useState<Set<string>>(new Set())
@@ -129,6 +157,7 @@ export function useAbijaChat(opts: UseAbijaChatOptions): UseAbijaChatReturn {
   const firstResumeDoneRef = useRef<boolean>(false)
   const lastBusinessIdRef = useRef<string | null>(null)
   const activeConversationIdRef = useRef<string | null>(null)
+  const socketRef = useRef<WebSocket | null>(null)
 
   // Reset the "first resume" flag when the business changes or the explicit
   // idea changes to a fresh value.
@@ -151,61 +180,188 @@ export function useAbijaChat(opts: UseAbijaChatOptions): UseAbijaChatReturn {
     let cancelled = false
 
     async function load() {
-      // 1. Hydrate workspace state.
-      const ws: WorkspaceState = await apiLayer.state(businessId)
-      if (cancelled) return
-      setState(ws)
-      setPendingApprovals(ws.pending_approvals)
-      setRecentApprovals(ws.recent_approvals)
+      try {
+        // Clear a previous failure so a successful retry does not leave a stale
+        // error banner next to loaded data.
+        setError(null)
+        const ws: WorkspaceState = await apiLayer.state(businessId)
+        if (cancelled) return
+        setState(ws)
+        setPendingApprovals(ws.pending_approvals)
+        setRecentApprovals(ws.recent_approvals)
 
-      const hasActiveConversation = ws.active_conversation != null
+        const hasActiveConversation = ws.active_conversation != null
+        if (ws.active_conversation) {
+          activeConversationIdRef.current = ws.active_conversation.id
+        }
 
-      // Track the active conversation id from state so we can decide whether
-      // the next resume is "fresh" even if the backend hasn't created it yet.
-      if (ws.active_conversation) {
-        activeConversationIdRef.current = ws.active_conversation.id
-      }
+        if (deferResume && !hasActiveConversation) return
 
-      // 2. Decide the initial_idea payload.
-      //
-      // initial_idea is sent ONLY when:
-      //   - this is the first resume for this business+idea combo (firstResumeDoneRef false), AND
-      //   - there is no active conversation (fresh session), AND
-      //   - we have an idea to send (explicitIdea parsed from ?idea=, or passed in).
-      //
-      // Otherwise initial_idea is null.
-      const shouldSendIdea =
-        !firstResumeDoneRef.current &&
-        !hasActiveConversation &&
-        explicitIdea != null &&
-        explicitIdea.trim().length > 0
+        const shouldSendIdea =
+          !firstResumeDoneRef.current &&
+          !hasActiveConversation &&
+          explicitIdea != null &&
+          explicitIdea.trim().length > 0
+        const initialIdeaPayload = shouldSendIdea ? explicitIdea.trim() : null
+        firstResumeDoneRef.current = true
 
-      const initialIdeaPayload: string | null =
-        shouldSendIdea ? explicitIdea.trim() : null
+        const res: ChatResumeResponse = await apiLayer.resume(businessId, {
+          initial_idea: initialIdeaPayload,
+        })
+        if (cancelled) return
 
-      // Mark the first resume as done for this business+idea so subsequent
-      // resumes (re-mount, reconnect, business switch) never re-send the idea.
-      firstResumeDoneRef.current = true
-
-      // 3. Resume / start the chat session.
-      const res: ChatResumeResponse = await apiLayer.resume(businessId, {
-        initial_idea: initialIdeaPayload,
-      })
-      if (cancelled) return
-
-      setConversation({ ...res, id: res.conversation_id })
-      if (res.conversation_id) {
-        activeConversationIdRef.current = res.conversation_id
-        apiLayer.wsConnect(res.conversation_id)
+        setConversation({ ...res, id: res.conversation_id })
+        if (res.conversation_id) {
+          activeConversationIdRef.current = res.conversation_id
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(failureMessage('load your workspace', loadError))
+        }
       }
     }
 
-    load()
+    void load()
 
     return () => {
       cancelled = true
     }
-  }, [businessId, explicitIdea, apiLayer])
+  }, [businessId, explicitIdea, deferResume, apiLayer, reloadToken])
+
+  useEffect(() => {
+    const conversationId = conversation?.conversation_id
+    if (!conversationId) {
+      setIsConnected(false)
+      return
+    }
+    const activeConversationId: string = conversationId
+
+    let cancelled = false
+    let socket: WebSocket | null = null
+    setIsConnected(false)
+    setError(null)
+    setChatMessages(
+      conversation.greeting
+        ? [{
+            id: `init-abija-${conversationId}`,
+            role: 'assistant',
+            content: conversation.greeting,
+            createdAt: new Date().toISOString(),
+          }]
+        : [],
+    )
+    setStreamingContent('')
+
+    if (api) {
+      apiLayer.wsConnect(conversationId)
+      return () => {
+        cancelled = true
+      }
+    }
+
+    async function connect() {
+      const session = await getSession()
+      if (cancelled) return
+      const accessToken = session?.accessToken
+      if (typeof accessToken !== 'string' || accessToken.length === 0) {
+        throw new Error('Your session expired. Sign in again to chat with Abija.')
+      }
+
+      const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
+      const socketUrl = new URL(`/api/chat/${encodeURIComponent(activeConversationId)}`, apiBase)
+      socketUrl.protocol = socketUrl.protocol === 'https:' ? 'wss:' : 'ws:'
+      socketUrl.searchParams.set('token', accessToken)
+
+      socket = new WebSocket(socketUrl)
+      socketRef.current = socket
+
+      socket.addEventListener('message', (event) => {
+        let payload: {
+          type?: string
+          content?: string
+          context?: Record<string, unknown>
+          detail?: string
+        }
+        try {
+          payload = JSON.parse(String(event.data))
+        } catch {
+          setError('Abija returned an unreadable response. Please try again.')
+          setIsThinking(false)
+          return
+        }
+
+        if (payload.type === 'ready') {
+          setIsConnected(true)
+          setError(null)
+          return
+        }
+        if (payload.type === 'chunk') {
+          setIsThinking(true)
+          setStreamingContent((current) => current + (payload.content ?? ''))
+          return
+        }
+        if (payload.type === 'done') {
+          const content = payload.content ?? ''
+          if (content) {
+            setChatMessages((current) => [
+              ...current,
+              {
+                id: `abija-${Date.now()}`,
+                role: 'assistant',
+                content,
+                createdAt: new Date().toISOString(),
+              },
+            ])
+          }
+          setConversation((current) =>
+            current && payload.context
+              ? { ...current, context: payload.context }
+              : current,
+          )
+          setStreamingContent('')
+          setIsThinking(false)
+          setError(null)
+          return
+        }
+        if (payload.type === 'error') {
+          setError(payload.detail ?? 'Abija could not reply. Please try again.')
+          setStreamingContent('')
+          setIsThinking(false)
+        }
+      })
+
+      socket.addEventListener('error', () => {
+        if (!cancelled) {
+          setIsConnected(false)
+          setError('Abija could not connect. Check the API and try again.')
+          setIsThinking(false)
+        }
+      })
+
+      socket.addEventListener('close', (event) => {
+        if (!cancelled) {
+          setIsConnected(false)
+          if (event.code !== 1000) {
+            setError(event.reason || 'Abija disconnected. Reload the workspace to reconnect.')
+          }
+          setIsThinking(false)
+        }
+        if (socketRef.current === socket) socketRef.current = null
+      })
+    }
+
+    void connect().catch((connectionError: unknown) => {
+      if (!cancelled) {
+        setError(failureMessage('connect to Abija', connectionError))
+      }
+    })
+
+    return () => {
+      cancelled = true
+      socket?.close(1000, 'Workspace changed')
+      if (socketRef.current === socket) socketRef.current = null
+    }
+  }, [api, apiLayer, conversation?.conversation_id, conversation?.greeting])
 
   // Reset first-resume flag when the explicit idea changes to a new non-empty
   // value while the business is the same — this allows ?idea= editing to
@@ -233,21 +389,7 @@ export function useAbijaChat(opts: UseAbijaChatOptions): UseAbijaChatReturn {
   // Legacy chat-stream fields derived from the resume response / state.
   // The workspace currently renders these; the rewrite will switch to the
   // conversation greeting + WS-driven messages instead.
-  const messages: ChatMessageItem[] = React.useMemo(() => {
-    const list: ChatMessageItem[] = []
-    if (conversation?.greeting) {
-      list.push({
-        id: `init-abija-${conversation.conversation_id}`,
-        role: 'assistant',
-        content: conversation.greeting,
-        createdAt: new Date().toISOString(),
-        isStreaming: false,
-      })
-    }
-    return list
-  }, [conversation])
-
-  const streamingContent = React.useMemo(() => '', [])
+  const messages = chatMessages
   const context: ExtractedBrandContext = React.useMemo(
     () => ({
       conversation_stage: 'greeting',
@@ -257,10 +399,6 @@ export function useAbijaChat(opts: UseAbijaChatOptions): UseAbijaChatReturn {
     }),
     [state?.business?.name, conversation?.context],
   )
-  const isThinking = false
-  const isConnected = conversation != null
-  const error: string | null = null
-
   const startConversation = useCallback(
     async (initialIdea?: string, businessId?: string): Promise<ChatResumeResponse | null> => {
       // Legacy compat: delegate to resume for the current business. When an
@@ -275,13 +413,14 @@ export function useAbijaChat(opts: UseAbijaChatOptions): UseAbijaChatReturn {
         !alreadyActive && initialIdea?.trim().length ? initialIdea.trim() : null
       try {
         const res = await apiLayer.resume(targetBusiness, { initial_idea: idea ?? null })
+        firstResumeDoneRef.current = true
         setConversation({ ...res, id: res.conversation_id })
         if (res.conversation_id) {
           activeConversationIdRef.current = res.conversation_id
-          apiLayer.wsConnect(res.conversation_id)
         }
         return res
-      } catch {
+      } catch (conversationError) {
+        setError(failureMessage('start the conversation', conversationError))
         return null
       }
     },
@@ -300,9 +439,33 @@ export function useAbijaChat(opts: UseAbijaChatOptions): UseAbijaChatReturn {
   }, [])
 
   const sendMessage = useCallback((text: string) => {
-    // Legacy-compat shim: the real send path is owned by the workspace's
-    // ChatWindow via the WebSocket provider.
-    console.debug('[useAbijaChat] sendMessage shim:', text)
+    const content = text.trim()
+    if (!content) return
+
+    const socket = socketRef.current
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      setError('Abija is not connected yet. Wait for the connection and try again.')
+      return
+    }
+
+    try {
+      socket.send(JSON.stringify({ content }))
+      setChatMessages((current) => [
+        ...current,
+        {
+          id: `customer-${Date.now()}`,
+          role: 'customer',
+          content,
+          createdAt: new Date().toISOString(),
+        },
+      ])
+      setStreamingContent('')
+      setIsThinking(true)
+      setError(null)
+    } catch (sendError) {
+      setIsThinking(false)
+      setError(failureMessage('send that message', sendError))
+    }
   }, [])
 
   return {

@@ -3,11 +3,13 @@
 from app.models.account import Account
 from app.models.brand import Brand
 from app.models.business import Business
+from app.models.concept import BusinessConcept, MarketResearchRun
 from app.models.conversation import Conversation
 from app.models.credit import CreditTransaction
 from app.models.message import Message
 from app.models.new_conv_slots import NewConvSlot
 from app.models.order import Order
+from app.models.outbox import OutboxJob
 from app.models.project import AgentRun, ApprovalItem, BrandKit, Project, RunEvent, SiteBuild
 from app.models.project_review import ProjectReview
 from app.models.review import Review
@@ -23,11 +25,14 @@ __all__ = [
     "Brand",
     "BrandKit",
     "Business",
+    "BusinessConcept",
     "Conversation",
     "CreditTransaction",
     "Message",
+    "MarketResearchRun",
     "NewConvSlot",
     "Order",
+    "OutboxJob",
     "Project",
     "ProjectReview",
     "Review",

@@ -116,7 +116,10 @@ def test_intake_endpoint_requests_clarification_when_offering_is_missing(agent_c
     response = agent_client.post(
         "/v1/intake/analyze",
         headers={"X-Agent-Key": "integration-key"},
-        json={"raw_brief": "Paw & Go is a new business."},
+        json={
+            "raw_brief": "Paw & Go is a new business.",
+            "allow_name_generation": True,
+        },
     )
 
     assert response.status_code == 200

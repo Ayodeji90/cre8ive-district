@@ -1,4 +1,5 @@
 export { adminApi } from "./admin";
+export { approvalsApi, type ApprovalDecision } from "./approvals";
 export {
   billingApi,
   type BillingInitializeRequest,
@@ -10,6 +11,7 @@ export {
   type CreditTransaction,
 } from "./billing";
 export { brandsApi } from "./brands";
+export { conceptsApi, type BusinessConcept, type BusinessConceptStatus, type MarketResearchRun } from "./concepts";
 export {
   businessesApi,
   type Business,
@@ -26,7 +28,16 @@ export {
   type BusinessSummary,
   type StatusString,
 } from "./businesses";
-export { ApiClient, ApiError, apiClient, type ApiClientOptions, type ApiErrorShape } from "./client";
+export {
+  ApiClient,
+  ApiError,
+  ApiTimeoutError,
+  apiClient,
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  type ApiClientOptions,
+  type ApiErrorShape,
+  type ApiRequestOptions,
+} from "./client";
 export {
   chatApi,
   type StartChatRequest,

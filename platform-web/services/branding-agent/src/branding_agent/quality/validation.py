@@ -1,12 +1,10 @@
 """WCAG contrast validation and brand output quality checks."""
 
-from io import BytesIO
-
-import httpx
-from PIL import Image
+import re
 
 from branding_agent.domain.ai_models import (
     BrandStrategy,
+    BrandCopy,
     ColorPalette,
     FontPair,
     PaletteResult,
@@ -15,6 +13,8 @@ from branding_agent.domain.ai_models import (
 
 
 def _hex_to_linear(hex_color: str) -> tuple[float, float, float]:
+    if not re.fullmatch(r"#?[0-9A-Fa-f]{6}", hex_color.strip()):
+        raise ValueError("Malformed hex color")
     hex_color = hex_color.lstrip("#")
     r, g, b = int(hex_color[0:2], 16), int(hex_color[2:4], 16), int(hex_color[4:6], 16)
     channels = []
@@ -40,12 +40,13 @@ def check_contrast(fg_hex: str, bg_hex: str) -> float:
 def validate_palette(palette: ColorPalette) -> PaletteResult:
     scores = {
         "primary_on_bg": check_contrast(palette.primary, palette.background),
+        "secondary_on_bg": check_contrast(palette.secondary, palette.background),
         "neutral_on_bg": check_contrast(palette.neutral, palette.background),
         "accent_on_bg": check_contrast(palette.accent, palette.background),
-        "bg_on_neutral": check_contrast(palette.background, palette.neutral),
     }
     passes = (
         scores["primary_on_bg"] >= 4.5
+        and scores["secondary_on_bg"] >= 4.5
         and scores["neutral_on_bg"] >= 4.5
         and scores["accent_on_bg"] >= 3.0
     )
@@ -68,13 +69,15 @@ GENERIC_POSITIONS = {
 
 
 async def verify_google_font(family: str) -> bool:
-    url = f"https://fonts.googleapis.com/css2?family={family.replace(' ', '+')}"
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.head(url)
-            return r.status_code == 200
-    except httpx.HTTPError:
-        return False
+    from branding_agent.domain.fonts import FONT_PAIRS
+
+    curated = {
+        str(spec["family"]).casefold()
+        for pair in FONT_PAIRS
+        for role in ("heading", "body")
+        if (spec := pair.get(role))
+    }
+    return family.strip().casefold() in curated
 
 
 async def validate_brand_output(
@@ -106,14 +109,22 @@ async def validate_brand_output(
         failures.append(f"Expected 3 logo concepts, got {len(logo_urls)}")
 
     for i, url in enumerate(logo_urls):
-        try:
-            async with httpx.AsyncClient(timeout=30) as client:
-                resp = await client.get(url)
-                resp.raise_for_status()
-                img = Image.open(BytesIO(resp.content))
-                if img.width < 512 or img.height < 512:
-                    failures.append(f"Logo {i + 1} is {img.width}x{img.height}, minimum 512x512")
-        except (httpx.HTTPError, OSError, ValueError):
-            failures.append(f"Logo {i + 1} could not be downloaded or read from {url}")
+        if not url.lower().startswith("https://"):
+            failures.append(f"Logo {i + 1} must use an approved HTTPS asset URL")
 
     return ValidationResult(passed=len(failures) == 0, failures=failures)
+
+
+def validate_brand_copy(strategy: BrandStrategy, copy: BrandCopy) -> list[str]:
+    failures: list[str] = []
+    if any(len(tagline.split()) > 8 for tagline in copy.tagline_variants):
+        failures.append("Tagline variants must contain no more than 8 words")
+    if len(copy.instagram_bio) > 150:
+        failures.append("Instagram bio exceeds 150 characters")
+    if len(copy.whatsapp_status) > 139:
+        failures.append("WhatsApp status exceeds 139 characters")
+    if len(copy.social_hashtags) < 5 or len(copy.social_hashtags) > 8:
+        failures.append("Social hashtags must contain 5 to 8 entries")
+    if strategy.primary_name.strip().casefold() not in copy.one_liner.casefold():
+        failures.append("One-liner must include the approved brand name")
+    return failures

@@ -4,7 +4,11 @@ import uuid
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from website_agent.persistence.models import Base, SiteJobModel
+from website_agent.persistence.models import (
+    Base,
+    SiteDeploymentIdempotencyModel,
+    SiteJobModel,
+)
 
 
 class SiteJobRepository:
@@ -56,6 +60,27 @@ class SiteJobRepository:
             if job:
                 job.status = "failed"
                 await session.commit()
+
+    async def get_deployment_by_key(self, key: str) -> dict | None:
+        async with self._session_factory() as session:
+            row = await session.get(SiteDeploymentIdempotencyModel, key)
+            return row.deployment_json if row else None
+
+    async def save_deployment_by_key(
+        self, key: str, site_id: uuid.UUID, deployment_dict: dict
+    ) -> None:
+        async with self._session_factory() as session:
+            row = await session.get(SiteDeploymentIdempotencyModel, key)
+            if row is None:
+                row = SiteDeploymentIdempotencyModel(
+                    idempotency_key=key,
+                    site_id=site_id,
+                    deployment_json=deployment_dict,
+                )
+                session.add(row)
+            else:
+                row.deployment_json = deployment_dict
+            await session.commit()
 
     async def close(self) -> None:
         await self._engine.dispose()

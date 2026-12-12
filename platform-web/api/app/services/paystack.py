@@ -29,6 +29,33 @@ PLAN_CREDITS: dict[str, int] = {
     "credits_500": 500,
 }
 
+# What each SKU actually buys. Fulfillment only enqueues work listed here; a
+# credit pack or a designer-review purchase must never trigger brand generation.
+PLAN_ENTITLEMENTS: dict[str, list[str]] = {
+    "brand_starter": ["brand", "website_preview"],
+    "brand_web": ["brand", "website_preview", "website_publish"],
+    "brand_complete": [
+        "brand",
+        "website_preview",
+        "website_publish",
+        "designer_review",
+    ],
+    "designer_review": ["designer_review"],
+    "credits_50": [],
+    "credits_200": [],
+    "credits_500": [],
+}
+
+# Only brand packages change the workspace plan. Credit packs and add-on
+# reviews are one-off purchases.
+PLAN_UPGRADES: dict[str, str] = {
+    "brand_starter": "starter",
+    "brand_web": "starter",
+    "brand_complete": "starter",
+}
+
+PAID_ORDER_STATUSES = {"paid", "fulfilled"}
+
 
 class PaystackError(RuntimeError):
     pass

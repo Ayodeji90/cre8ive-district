@@ -1,10 +1,12 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import Resend from "next-auth/providers/resend";
+import Credentials from "next-auth/providers/credentials";
 import { SignJWT, jwtVerify } from "jose";
 import type { JWT, JWTDecodeParams, JWTEncodeParams } from "next-auth/jwt";
 import type { AdapterUser } from "next-auth/adapters";
 import { authAdapter } from "./auth-adapter";
+import { isLocalDevAuthEnabled, isLoopbackHostname } from "./local-dev-auth";
 import { loadRootEnv } from "./root-env";
 
 // Auth.js reads the secret below at import time, before Next's own env loading applies.
@@ -14,6 +16,23 @@ const authSecret = process.env.JWT_SECRET ?? process.env.AUTH_SECRET ?? (
   process.env.NODE_ENV === "development" ? "dev-only-secret-change-me" : undefined
 );
 const maxAge = 30 * 24 * 60 * 60;
+const localDevProvider = isLocalDevAuthEnabled()
+  ? Credentials({
+      id: "local-dev",
+      name: "Local development",
+      credentials: {},
+      async authorize(_credentials, request) {
+        const hostname = new URL(request.url).hostname;
+        if (!isLoopbackHostname(hostname)) return null;
+
+        return {
+          id: "d6d14c87-5c45-4bd0-8d55-34e70c103d68",
+          email: "local-dev@cre8ivedistrict.test",
+          name: "Local Test User",
+        };
+      },
+    })
+  : null;
 
 function signingKey() {
   if (!authSecret) throw new Error("Set JWT_SECRET or AUTH_SECRET before using authentication.");
@@ -53,6 +72,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         process.env.EMAIL_FROM ??
         "Cre8ive District <login@cre8ivedistrict.com>",
     }),
+    ...(localDevProvider ? [localDevProvider] : []),
   ],
   // Keep issuing the backend-verifiable JWT even though an adapter is present;
   // NextAuth otherwise switches to database sessions.

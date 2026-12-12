@@ -131,6 +131,11 @@ class BrandKit(UUIDMixin, TimestampMixin, Base):
     project_id: Mapped[_uuid.UUID] = mapped_column(
         Uuid, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    # The legacy Brand row this kit projects. Generation writes both so the
+    # Business-keyed and Project-keyed views never disagree.
+    brand_id: Mapped[_uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("brands.id", ondelete="SET NULL"), index=True
+    )
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
     # Core brand identity
@@ -195,6 +200,13 @@ class SiteBuild(UUIDMixin, TimestampMixin, Base):
     # queued → building → preview_ready → publishing → published → failed
     build_status: Mapped[str] = mapped_column(String(24), default="queued", nullable=False)
     build_error: Mapped[str | None] = mapped_column(Text)
+    published_url: Mapped[str | None] = mapped_column(String(500))
+    job_token: Mapped[str | None] = mapped_column(String(36), index=True)
+    attempt_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approval_id: Mapped[_uuid.UUID | None] = mapped_column(Uuid)
 
     project: Mapped[Project] = relationship(back_populates="site_builds")
 
@@ -300,6 +312,9 @@ class AgentRun(UUIDMixin, TimestampMixin, Base):
     # How many iterations were allowed / used
     max_iterations: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
     iteration_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Stable ID of the corresponding Run Engine run, when this row is only a
+    # projection of externally owned run state.
+    external_run_id: Mapped[str | None] = mapped_column(String(100), index=True)
     # running → paused_needs_approval → completed → failed → cancelled
     status: Mapped[str] = mapped_column(String(24), default="running", nullable=False)
     # Final summary / error

@@ -10,7 +10,7 @@ class LLMDeployment:
 
     @property
     def route_name(self) -> str:
-        return f"branding-{self.provider}"
+        return f"branding-{self.provider}-{self.model}"
 
     @property
     def litellm_model(self) -> str:

@@ -130,11 +130,12 @@ async def test_llm_clarification_options_remain_suggestions_until_user_confirms(
         FixedExtractor(make_extraction(clarification_questions=[question])),
     )
 
-    assert first_turn.status == IntakeStatus.NEEDS_CLARIFICATION
+    assert first_turn.status == IntakeStatus.READY
     assert first_turn.missing_critical_info == []
     assert first_turn.normalized_brief.style_keywords == []
-    assert first_turn.clarification_questions == [question]
-    assert first_turn.follow_up_questions == [question.question]
+    assert first_turn.clarification_questions == []
+    assert first_turn.follow_up_questions == []
+    assert first_turn.optional_suggestions == [question]
 
     follow_up_request = IntakeRequest(
         structured_brief={

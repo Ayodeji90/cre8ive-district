@@ -59,7 +59,7 @@
     },
     "allow_name_generation": {
       "type": "boolean",
-      "default": true
+      "default": false
     }
   },
   "anyOf": [

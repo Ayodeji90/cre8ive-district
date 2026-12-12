@@ -28,7 +28,7 @@ async def test_quality_checker_passes_valid_site():
 
     report = checker.check(files)
     assert report.passed is True
-    assert report.score >= 90
+    assert report.score is None
     assert not any(i.severity == "error" for i in report.issues)
 
 

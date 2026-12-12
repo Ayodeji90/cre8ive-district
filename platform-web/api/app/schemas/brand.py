@@ -20,9 +20,14 @@ class BrandResponse(BaseModel):
     colors: dict[str, Any]
     fonts: dict[str, Any]
     copy: dict[str, Any]
+    validation: dict[str, Any] = {}
     guidelines_pdf: str | None
     kit_zip_url: str | None
     status: str
+    last_error: str | None = None
+    normalized_brief: dict[str, Any] = Field(default_factory=dict)
+    brand_package: dict[str, Any] = Field(default_factory=dict)
+    selected_logo_asset_id: str | None = None
     created_at: datetime
     updated_at: datetime
 

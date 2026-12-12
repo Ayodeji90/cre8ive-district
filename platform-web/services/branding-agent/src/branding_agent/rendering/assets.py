@@ -1,6 +1,7 @@
 import asyncio
 import io
 import json
+import hashlib
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,11 +30,11 @@ class AssetRenderError(RuntimeError):
 
 async def _download(url: str) -> bytes:
     try:
-        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
-            response = await client.get(url)
-            response.raise_for_status()
-            return response.content
-    except httpx.HTTPError as exc:
+        from branding_agent.providers._download import download_bounded
+
+        data, _ = await download_bounded(url, timeout=30.0)
+        return data
+    except (httpx.HTTPError, ValueError) as exc:
         raise AssetRenderError(f"Could not download source logo: {url}") from exc
 
 
@@ -133,14 +134,21 @@ def fonts_manifest(fonts: dict[str, Any]) -> str:
 
 
 async def render_brand_assets(request: dict[str, Any], storage: Storage) -> dict[str, Any]:
-    source_url = next(
-        (
-            entry.get("url") if isinstance(entry, dict) else str(entry)
-            for entry in request["logo_urls"]
-            if (entry.get("url") if isinstance(entry, dict) else entry)
-        ),
-        None,
-    )
+    selected_id = request.get("selected_logo_asset_id")
+    if not selected_id:
+        raise AssetRenderError("selected_logo_asset_id is required")
+    selected_entry = None
+    for entry in request["logo_urls"]:
+        if isinstance(entry, dict):
+            asset_id = entry.get("asset_id") or entry.get("id")
+            if not selected_id or asset_id == selected_id:
+                selected_entry = entry
+                break
+        elif not selected_id:
+            selected_entry = {"url": str(entry)}
+    if selected_entry is None:
+        raise AssetRenderError("The selected approved logo asset was not found")
+    source_url = selected_entry.get("url") if isinstance(selected_entry, dict) else str(selected_entry)
     if not source_url:
         raise AssetRenderError("Brand has no logo to render")
 
@@ -192,6 +200,25 @@ async def render_brand_assets(request: dict[str, Any], storage: Storage) -> dict
         )
         kit_url = await storage.upload_bytes(
             storage_path(base_key, "kit.zip"), kit_bytes, "application/zip"
+        )
+        manifest = {
+            "schema_version": "1.0.0",
+            "brand_id": brand_id,
+            "version": version,
+            "selected_logo_asset_id": selected_id,
+            "files": [
+                {
+                    "path": name,
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "bytes": len(data),
+                }
+                for name, data in zip_files.items()
+            ],
+        }
+        await storage.upload_bytes(
+            storage_path(base_key, "manifest.json"),
+            json.dumps(manifest, indent=2).encode(),
+            "application/json",
         )
     except StorageError as exc:
         raise AssetRenderError(str(exc)) from exc

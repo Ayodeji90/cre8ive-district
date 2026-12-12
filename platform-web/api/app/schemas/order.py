@@ -15,8 +15,10 @@ class OrderResponse(BaseModel):
     currency: str
     paystack_ref: str | None
     status: str
+    entitlements: list[str] = []
     deliverables: dict[str, Any]
     paid_at: datetime | None
     fulfilled_at: datetime | None
+    refunded_at: datetime | None = None
     created_at: datetime
     updated_at: datetime

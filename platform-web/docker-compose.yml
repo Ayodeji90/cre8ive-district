@@ -69,7 +69,14 @@ services:
     environment:
       ENV: ${ENV:-development}
       AI_STUB: ${AI_STUB:-true}
+      NVIDIA_NIM_API_KEY: ${NVIDIA_NIM_API_KEY:-}
+      NVIDIA_NIM_MODELS: ${NVIDIA_NIM_MODELS:-}
+      NVIDIA_NIM_MODEL: ${NVIDIA_NIM_MODEL:-}
+      NVIDIA_NIM_API_BASE: ${NVIDIA_NIM_API_BASE:-https://integrate.api.nvidia.com/v1}
       SERVICE_API_KEY: ${BRANDING_AGENT_API_KEY:-local-development-key}
+    command: uvicorn branding_agent.api.app:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - ./services/branding-agent/src:/app/src
     ports:
       - "8001:8000"
     healthcheck:
@@ -91,7 +98,10 @@ services:
       DATABASE_URL: postgresql+asyncpg://cre8ive:localdev@postgres:5432/cre8ive
       USE_IN_MEMORY_REPO: "false"
       SERVICE_API_KEY: ${WEBSITE_AGENT_API_KEY:-local-development-key}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      NVIDIA_NIM_API_KEY: ${NVIDIA_NIM_API_KEY:-}
+      NVIDIA_NIM_MODELS: ${NVIDIA_NIM_MODELS:-}
+      NVIDIA_NIM_MODEL: ${NVIDIA_NIM_MODEL:-}
+      NVIDIA_NIM_API_BASE: ${NVIDIA_NIM_API_BASE:-https://integrate.api.nvidia.com/v1}
       VERCEL_TOKEN: ${VERCEL_TOKEN:-}
       AI_STUB: ${AI_STUB:-true}
       DEPLOY_STUB: ${DEPLOY_STUB:-true}
@@ -117,6 +127,10 @@ services:
     environment:
       ENV: ${ENV:-development}
       AI_STUB: ${AI_STUB:-true}
+      NVIDIA_NIM_API_KEY: ${NVIDIA_NIM_API_KEY:-}
+      NVIDIA_NIM_MODELS: ${NVIDIA_NIM_MODELS:-}
+      NVIDIA_NIM_MODEL: ${NVIDIA_NIM_MODEL:-}
+      NVIDIA_NIM_API_BASE: ${NVIDIA_NIM_API_BASE:-https://integrate.api.nvidia.com/v1}
       DATABASE_URL: postgresql+asyncpg://cre8ive:localdev@postgres:5432/cre8ive
       REDIS_URL: redis://redis:6379/0
       USE_IN_MEMORY_REPO: "false"

@@ -233,9 +233,18 @@ async def paystack_webhook(
 
     try:
         if event_type == "charge.success":
-            await billing_service.apply_charge_success(db, reference)
+            amount_kobo = data.get("amount")
+            await billing_service.apply_charge_success(
+                db,
+                reference,
+                amount_kobo=int(amount_kobo) if amount_kobo is not None else None,
+                currency=data.get("currency"),
+            )
         elif event_type == "refund.processed":
-            await _apply_refund(db, reference)
+            refund_ref = data.get("id") or data.get("refund_reference")
+            await billing_service.apply_refund(
+                db, reference, refund_ref=str(refund_ref) if refund_ref else None
+            )
         elif event_type == "transfer.success":
             log.info("transfer_success", reference=reference)
         else:
@@ -245,17 +254,3 @@ async def paystack_webhook(
         raise HTTPException(status_code=422, detail="Invalid event payload") from exc
 
     return {"status": "ok"}
-
-
-async def _apply_refund(db: AsyncSession, reference: str) -> None:
-    order = (
-        await db.execute(select(Order).where(Order.paystack_ref == reference))
-    ).scalar_one_or_none()
-    if order is None:
-        try:
-            order = await db.get(Order, uuid.UUID(reference))
-        except ValueError:
-            order = None
-    if order is not None and order.status != "refunded":
-        order.status = "refunded"
-        await db.commit()

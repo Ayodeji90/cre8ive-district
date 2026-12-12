@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from html.parser import HTMLParser
 
 from website_agent.domain.spec import QualityIssue, QualityReport
 
@@ -15,7 +16,7 @@ class WebsiteQualityChecker:
         if not html_files:
             return QualityReport(
                 passed=False,
-                score=0,
+                score=None,
                 issues=[
                     QualityIssue(
                         severity="error",
@@ -82,16 +83,15 @@ class WebsiteQualityChecker:
                 )
                 score -= 10
 
-            # WhatsApp CTA presence
-            if "wa.me/" not in content:
+            # WhatsApp is optional; a missing channel is not a quality failure.
+            if "javascript:" in content.casefold() or "<script" in content.casefold():
                 issues.append(
                     QualityIssue(
-                        severity="warning",
-                        check="whatsapp_cta",
-                        message=f"{filename}: Missing WhatsApp link CTA",
+                        severity="error",
+                        check="unsafe_markup",
+                        message=f"{filename}: Unsafe script markup detected",
                     )
                 )
-                score -= 5
 
             # Check internal links resolution
             internal_links = re.findall(r'href="([a-zA-Z0-9_-]+\.html)"', content)
@@ -119,11 +119,10 @@ class WebsiteQualityChecker:
             score -= 5
 
         # Bound score between 0 and 100
-        final_score = max(0, min(100, score))
         has_errors = any(i.severity == "error" for i in issues)
 
         return QualityReport(
-            passed=not has_errors and final_score >= 80,
-            score=final_score,
+            passed=not has_errors,
+            score=None,
             issues=issues,
         )

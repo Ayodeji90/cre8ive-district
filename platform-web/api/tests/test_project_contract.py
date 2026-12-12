@@ -62,7 +62,9 @@ async def test_approval_decision_does_not_mark_capability_executed(
     async with session_factory() as db:
         saved = await db.scalar(select(ApprovalItem).where(ApprovalItem.id == item_id))
         assert saved is not None
-        assert saved.status == "pending"  # decision handler writes decision fields only
+        # Legacy status mirrors the canonical decision; an executor-less action
+        # still must not claim it ran.
+        assert saved.status == "approved"
         assert saved.reviewer_id == customer.id
         assert saved.decided_at is not None
         assert saved.executed_at is None

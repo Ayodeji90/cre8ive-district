@@ -74,6 +74,7 @@ export interface SiteBuildSummary {
   version: number
   sandbox_id: string | null
   preview_url: string | null
+  published_url: string | null
   published_r2_path: string | null
   pages: Array<Record<string, unknown>>
   lighthouse: Record<string, unknown> | null

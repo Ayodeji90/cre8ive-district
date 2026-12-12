@@ -9,12 +9,14 @@ export function AuthForm({
   mode,
   callbackUrl = "/workspace",
   switchHref,
+  devAuthEnabled = false,
 }: {
   mode: "sign-in" | "sign-up";
   /** Where Auth.js should return the customer, including any `idea` handoff. */
   callbackUrl?: string;
   /** Link to the other auth page, keeping the same handoff params. */
   switchHref?: string;
+  devAuthEnabled?: boolean;
 }) {
   const [email, setEmail] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -47,6 +49,16 @@ export function AuthForm({
       <Button type="button" variant="secondary" className="mt-7 h-12 w-full" onClick={() => void signIn("google", { callbackUrl })}>
         <GoogleMark /> Continue with Google
       </Button>
+      {devAuthEnabled && (
+        <Button
+          type="button"
+          variant="secondary"
+          className="mt-3 h-12 w-full"
+          onClick={() => void signIn("local-dev", { callbackUrl })}
+        >
+          Continue as local test user
+        </Button>
+      )}
 
       <div className="my-6 flex items-center gap-3 text-xs text-grey-400"><span className="h-px flex-1 bg-grey-200" />or continue with email<span className="h-px flex-1 bg-grey-200" /></div>
 

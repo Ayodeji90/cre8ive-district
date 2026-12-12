@@ -14,12 +14,12 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db import get_db
-from app.models import Business, User
+from app.models import Brand, Business, User
 from app.models.project import (
     AgentRun,
     ApprovalItem,
@@ -48,6 +48,10 @@ from app.schemas.project_review import (
     ProjectReviewDecision,
     ProjectReviewResponse,
 )
+from app.services import agent_runs as agent_run_service
+from app.services import approvals as approval_service
+from app.services import brand_gen as brand_generation
+from app.services import site_builds as site_build_service
 
 # ---------------------------------------------------------------------------
 # Transitional gate — require X-Project-API header until verified
@@ -207,6 +211,46 @@ async def get_latest_brand_kit(
     return kit
 
 
+@router.post(
+    "/{project_id}/brand-kits",
+    response_model=BrandKitResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def create_brand_kit(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> BrandKit:
+    """Run the real brand workflow and persist a versioned BrandKit projection."""
+    project = await _get_project(db, project_id, user)
+    if project.business_id is None:
+        raise HTTPException(status_code=409, detail="Project is not linked to a workspace")
+    try:
+        brand = await brand_generation.create_brand_job(db, project.business_id)
+    except brand_generation.BrandGenerationError as exc:
+        detail = str(exc)
+        raise HTTPException(
+            status_code=402 if "not entitled" in detail.lower() else 400, detail=detail
+        ) from exc
+
+    kit = await db.scalar(select(BrandKit).where(BrandKit.brand_id == brand.id))
+    if kit is None:
+        kit = BrandKit(
+            project_id=project.id,
+            brand_id=brand.id,
+            version=brand.version,
+            status="generating",
+        )
+        db.add(kit)
+        await db.commit()
+        await db.refresh(kit)
+
+    from app.services.jobs import enqueue_brand_generation
+
+    await enqueue_brand_generation(project.business_id)
+    return kit
+
+
 @router.patch("/{project_id}/brand-kits/{kit_id}", response_model=BrandKitResponse)
 async def update_brand_kit(
     project_id: uuid.UUID,
@@ -275,22 +319,16 @@ async def create_site_build(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> SiteBuild:
-    await _get_project(db, project_id, user)
-    # Auto-increment version
-    max_version = await db.scalar(
-        select(func.coalesce(func.max(SiteBuild.version), 0)).where(
-            SiteBuild.project_id == project_id
+    project = await _get_project(db, project_id, user)
+    try:
+        return await site_build_service.create_site_build(
+            db, project, brand_kit_id=payload.brand_kit_id
         )
-    )
-    build = SiteBuild(
-        project_id=project_id,
-        brand_kit_id=payload.brand_kit_id,
-        version=(max_version or 0) + 1,
-    )
-    db.add(build)
-    await db.commit()
-    await db.refresh(build)
-    return build
+    except site_build_service.SiteBuildError as exc:
+        detail = str(exc)
+        raise HTTPException(
+            status_code=402 if "not entitled" in detail.lower() else 400, detail=detail
+        ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -343,15 +381,16 @@ async def decide_approval(
     item = await db.get(ApprovalItem, approval_id)
     if item is None or item.project_id != project_id:
         raise HTTPException(status_code=404, detail="Approval item not found")
-    if item.status != "pending":
-        raise HTTPException(status_code=409, detail="This approval is no longer pending")
-
-    item.decision = payload.decision
-    item.reviewer_id = user.id
-    item.decided_at = datetime.now(UTC)
-    await db.commit()
-    await db.refresh(item)
-    return item
+    try:
+        return await approval_service.decide_approval(
+            db,
+            item,
+            reviewer_id=user.id,
+            decision=payload.decision,
+            reviewer_note=payload.reviewer_note,
+        )
+    except approval_service.ApprovalConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -371,7 +410,13 @@ async def list_runs(
         .where(AgentRun.project_id == project_id)
         .order_by(AgentRun.created_at.desc())
     )
-    return list(result.scalars().all())
+    runs = list(result.scalars().all())
+    # Refresh projections from the Run Engine so clients do not see a snapshot
+    # frozen at creation time.
+    for index, run in enumerate(runs):
+        if run.external_run_id:
+            runs[index] = await agent_run_service.sync_run_projection(db, run)
+    return runs
 
 
 @router.post(
@@ -390,16 +435,28 @@ async def start_run(
     business = await db.get(Business, project.business_id) if project.business_id else None
     if business is None:
         raise HTTPException(status_code=409, detail="Project is not linked to a workspace")
-    budget = min(payload.credits_budget or business.credit_balance, business.credit_balance)
-    if budget < 1:
-        raise HTTPException(status_code=402, detail="No credits available for a run")
 
+    # The Run Engine is the authority. This row is a projection keyed by its
+    # stable run id, not a competing local run lifecycle.
+    engine_run = await agent_run_service.start_run_for_business(
+        business,
+        user_id=user.id,
+        goal=payload.goal,
+        credits_budget=payload.credits_budget,
+        max_iterations=payload.max_iterations,
+    )
     run = AgentRun(
         project_id=project_id,
         user_id=user.id,
         goal=payload.goal,
-        credits_budget=budget,
+        credits_budget=int(
+            (engine_run.get("budget") or {}).get("total")
+            or engine_run.get("credits_budget")
+            or 0
+        ),
+        credits_used=int((engine_run.get("budget") or {}).get("used") or 0),
         max_iterations=payload.max_iterations,
+        external_run_id=str(engine_run.get("id") or engine_run.get("run_id") or "") or None,
     )
     db.add(run)
     await db.commit()
@@ -418,7 +475,7 @@ async def get_run(
     run = await db.get(AgentRun, run_id)
     if run is None or run.project_id != project_id:
         raise HTTPException(status_code=404, detail="Run not found")
-    return run
+    return await agent_run_service.sync_run_projection(db, run)
 
 
 @router.get("/{project_id}/runs/{run_id}/events", response_model=list[RunEventResponse])
@@ -432,6 +489,8 @@ async def list_run_events(
     run = await db.get(AgentRun, run_id)
     if run is None or run.project_id != project_id:
         raise HTTPException(status_code=404, detail="Run not found")
+    if run.external_run_id:
+        await agent_run_service.sync_run_projection(db, run)
     result = await db.execute(
         select(RunEvent).where(RunEvent.agent_run_id == run_id).order_by(RunEvent.seq)
     )
@@ -518,14 +577,12 @@ async def decide_review(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> ProjectReview:
-    await _get_project(db, project_id, user)
+    project = await _get_project(db, project_id, user)
     review = await db.get(ProjectReview, review_id)
     if review is None or review.project_id != project_id:
         raise HTTPException(status_code=404, detail="Review not found")
     if review.status not in ("pending", "in_review"):
         raise HTTPException(status_code=409, detail="This review has already been decided")
-
-    from datetime import datetime
 
     review.status = payload.decision
     review.notes = payload.notes or review.notes
@@ -533,28 +590,71 @@ async def decide_review(
     review.reviewer_id = user.id
     review.reviewed_at = datetime.now(UTC)
 
-    # When approved, update the deliverable status
+    # When approved, drive the real publish transition. Publication is only
+    # reported once the provider confirms it, never by setting a status here.
     if payload.decision == "approved":
         if review.brand_kit_id:
             kit = await db.get(BrandKit, review.brand_kit_id)
             if kit:
                 kit.status = "approved"
+                if kit.brand_id:
+                    brand = await db.get(Brand, kit.brand_id)
+                    if brand is not None:
+                        brand.status = "approved"
         elif review.site_build_id:
             build = await db.get(SiteBuild, review.site_build_id)
-            if build and build.build_status == "preview_ready":
-                build.build_status = "publishing"
+            if build is not None and build.build_status == "preview_ready":
+                try:
+                    if build.approval_id is not None:
+                        approval = await db.get(ApprovalItem, build.approval_id)
+                        if approval is not None and approval.decision is None:
+                            await approval_service.decide_approval(
+                                db,
+                                approval,
+                                reviewer_id=user.id,
+                                decision="approved",
+                                reviewer_note=payload.notes,
+                            )
+                        else:
+                            await site_build_service.queue_publish(db, build)
+                    else:
+                        await site_build_service.queue_publish(db, build)
+                except (approval_service.ApprovalError, site_build_service.SiteBuildError) as exc:
+                    raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    # When revision_requested, mark deliverable for rework
+    # Revisions create a new real version and enqueue the rebuild.
     elif payload.decision == "revision_requested":
         if review.brand_kit_id:
             kit = await db.get(BrandKit, review.brand_kit_id)
             if kit:
                 kit.status = "revision_requested"
+                if project.business_id is not None:
+                    try:
+                        brand = await brand_generation.create_brand_job(
+                            db, project.business_id, force=True
+                        )
+                        new_kit = BrandKit(
+                            project_id=project.id,
+                            brand_id=brand.id,
+                            version=brand.version,
+                            status="generating",
+                        )
+                        db.add(new_kit)
+                        await db.commit()
+                        from app.services.jobs import enqueue_brand_generation
+
+                        await enqueue_brand_generation(project.business_id)
+                    except brand_generation.BrandGenerationError as exc:
+                        raise HTTPException(status_code=409, detail=str(exc)) from exc
         elif review.site_build_id:
             build = await db.get(SiteBuild, review.site_build_id)
-            if build:
-                build.build_status = "queued"
-                build.build_error = None
+            if build is not None:
+                try:
+                    await site_build_service.create_site_build(
+                        db, project, brand_kit_id=build.brand_kit_id
+                    )
+                except site_build_service.SiteBuildError as exc:
+                    raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     await db.commit()
     await db.refresh(review)

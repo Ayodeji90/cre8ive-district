@@ -7,10 +7,10 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from fastapi.responses import HTMLResponse, Response
+from pydantic import BaseModel, ConfigDict
 
-from website_agent.application.generator import ContentGenerator, OpenRouterWebsiteCopyClient
+from website_agent.application.generator import ContentGenerator, NvidiaNimWebsiteCopyClient
 from website_agent.config import get_settings
 from website_agent.domain.spec import (
     DeploymentResult,
@@ -59,9 +59,11 @@ app.add_middleware(
 # Services
 copy_client = (
     None
-    if settings.AI_STUB
-    else OpenRouterWebsiteCopyClient(
-        settings.OPENROUTER_API_KEY, settings.OPENROUTER_API_BASE, settings.WEBSITE_MODEL
+    if settings.AI_STUB or not settings.NVIDIA_NIM_API_KEY or not settings.nvidia_nim_models
+    else NvidiaNimWebsiteCopyClient(
+        settings.NVIDIA_NIM_API_KEY,
+        settings.NVIDIA_NIM_API_BASE,
+        settings.nvidia_nim_models,
     )
 )
 generator = ContentGenerator(stub_mode=settings.AI_STUB, llm_client=copy_client)
@@ -72,6 +74,8 @@ deployer = create_vercel_deployer(settings)
 # In-memory storage for preview and deployment
 _generated_sites: dict[UUID, SiteSpec] = {}
 _generated_files: dict[UUID, dict[str, str]] = {}
+_generated_quality: dict[UUID, dict[str, Any]] = {}
+_generated_deployments: dict[UUID, DeploymentResult] = {}
 
 
 async def require_service_key(
@@ -86,7 +90,9 @@ async def require_service_key(
 
 
 class DeployRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     site_id: UUID
+    idempotency_key: str | None = None
 
 
 @app.get("/health", tags=["health"])
@@ -108,18 +114,30 @@ async def ping() -> dict[str, Any]:
 
 @app.get("/ready", tags=["health"])
 async def ready() -> dict[str, Any]:
+    db_ready = True
     if site_repo:
         try:
             from sqlalchemy import text
 
             async with site_repo._session_factory() as session:
                 await session.execute(text("SELECT 1"))
-        except Exception as exc:
+        except Exception:
+            db_ready = False
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"Database unreachable: {exc}",
-            ) from exc
-    return {"status": "ready", "service": settings.SERVICE_NAME}
+                detail="Database is unavailable",
+            )
+    ai_ready = bool(settings.AI_STUB or (copy_client is not None))
+    deploy_ready = bool(settings.DEPLOY_STUB or settings.VERCEL_TOKEN)
+    return {
+        "status": "ready" if db_ready and ai_ready and deploy_ready else "degraded",
+        "service": settings.SERVICE_NAME,
+        "capabilities": {
+            "database": "ready" if db_ready else "unavailable",
+            "ai": "ready" if ai_ready else "not_configured",
+            "deployment": "ready" if deploy_ready else "not_configured",
+        },
+    }
 
 
 @app.post(
@@ -136,6 +154,7 @@ async def generate_website(payload: GenerateWebsiteRequest) -> GenerateWebsiteRe
         business=payload.business,
         theme=payload.theme,
         subdomain=payload.subdomain,
+        custom_domain=payload.custom_domain,
     )
 
     # 2. Assemble file tree
@@ -147,6 +166,7 @@ async def generate_website(payload: GenerateWebsiteRequest) -> GenerateWebsiteRe
     # Store for preview/deploy
     _generated_sites[spec.site_id] = spec
     _generated_files[spec.site_id] = files
+    _generated_quality[spec.site_id] = quality_report.model_dump(mode="json")
 
     if site_repo:
         try:
@@ -184,6 +204,16 @@ async def generate_website(payload: GenerateWebsiteRequest) -> GenerateWebsiteRe
     dependencies=[Depends(require_service_key)],
 )
 async def deploy_website(payload: DeployRequest) -> DeploymentResult:
+    previous = _generated_deployments.get(payload.site_id)
+    if previous is not None:
+        return previous
+    idempotency_key = payload.idempotency_key or str(payload.site_id)
+    if site_repo:
+        persisted = await site_repo.get_deployment_by_key(idempotency_key)
+        if persisted:
+            result = DeploymentResult.model_validate(persisted)
+            _generated_deployments[payload.site_id] = result
+            return result
     site = _generated_sites.get(payload.site_id)
     files = _generated_files.get(payload.site_id)
 
@@ -201,10 +231,31 @@ async def deploy_website(payload: DeployRequest) -> DeploymentResult:
             detail=f"Site with id {payload.site_id} not found. Generate the site first.",
         )
 
-    result = await deployer.deploy(site, files)
+    quality = _generated_quality.get(payload.site_id)
+    if quality is None and site_repo:
+        job = await site_repo.get_site(payload.site_id)
+        if job and job.quality_json:
+            quality = job.quality_json
+    if not quality or quality.get("passed") is not True:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Website quality checks must pass before publication",
+        )
+
+    result = await deployer.deploy(
+        site,
+        files,
+        idempotency_key=idempotency_key,
+    )
+    _generated_deployments[payload.site_id] = result
 
     if site_repo:
         try:
+            await site_repo.save_deployment_by_key(
+                idempotency_key,
+                payload.site_id,
+                result.model_dump(mode="json"),
+            )
             await site_repo.update_deployment(
                 site_id=payload.site_id,
                 deployment_dict=result.model_dump(mode="json"),
@@ -228,36 +279,8 @@ async def deploy_website(payload: DeployRequest) -> DeploymentResult:
     dependencies=[Depends(require_service_key)],
 )
 async def generate_and_deploy(payload: GenerateWebsiteRequest) -> GenerateWebsiteResponse:
-    # 1. Generate
     gen_response = await generate_website(payload)
-
-    # 2. Deploy
-    site = _generated_sites[gen_response.site_id]
-    files = _generated_files[gen_response.site_id]
-    try:
-        deployment = await deployer.deploy(site, files)
-    except Exception as exc:
-        if site_repo:
-            await site_repo.update_failure(gen_response.site_id)
-        logger.exception("Website deployment failed for site %s", gen_response.site_id)
-        raise HTTPException(status_code=502, detail="Website deployment failed") from exc
-
-    gen_response.deployment = deployment
-
-    if site_repo:
-        try:
-            await site_repo.update_deployment(
-                site_id=gen_response.site_id,
-                deployment_dict=deployment.model_dump(mode="json"),
-            )
-        except Exception as exc:
-            if settings.ENV == "production":
-                raise HTTPException(
-                    status_code=500,
-                    detail=f"Failed to persist deployment to repository: {exc}",
-                ) from exc
-            logger.warning("Could not persist deployment to repository: %s", exc)
-
+    gen_response.deployment = None
     return gen_response
 
 
@@ -265,6 +288,7 @@ async def generate_and_deploy(payload: GenerateWebsiteRequest) -> GenerateWebsit
     "/v1/websites/{site_id}/preview/{page_slug}",
     response_class=HTMLResponse,
     tags=["preview"],
+    dependencies=[Depends(require_service_key)],
 )
 async def preview_page(site_id: UUID, page_slug: str) -> HTMLResponse:
     files = _generated_files.get(site_id)
@@ -283,6 +307,37 @@ async def preview_page(site_id: UUID, page_slug: str) -> HTMLResponse:
         raise HTTPException(status_code=404, detail=f"Page {filename} not found")
 
     return HTMLResponse(content=content)
+
+
+@app.get(
+    "/v1/websites/{site_id}/preview/assets/{asset_path:path}",
+    tags=["preview"],
+    dependencies=[Depends(require_service_key)],
+)
+async def preview_asset(site_id: UUID, asset_path: str) -> Response:
+    files = _generated_files.get(site_id)
+    if not files and site_repo:
+        job = await site_repo.get_site(site_id)
+        if job and job.files_json:
+            files = job.files_json
+            _generated_files[site_id] = files
+    if not files:
+        raise HTTPException(status_code=404, detail="Site not found")
+    normalized = asset_path.replace("\\", "/")
+    if normalized.startswith("/") or any(part in {"", ".", ".."} for part in normalized.split("/")):
+        raise HTTPException(status_code=404, detail="Asset not found")
+    content = files.get(f"assets/{normalized}")
+    if content is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    media_type = {
+        ".svg": "image/svg+xml",
+        ".css": "text/css",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+    }.get("." + normalized.rsplit(".", 1)[-1].lower(), "application/octet-stream")
+    return Response(content=content, media_type=media_type, headers={"X-Content-Type-Options": "nosniff"})
 
 
 @app.get(

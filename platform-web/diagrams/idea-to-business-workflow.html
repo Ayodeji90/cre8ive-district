@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>From idea to working business</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --paper: #f5f5f5;
+      --paper-2: #ececec;
+      --ink: #2d3142;
+      --muted: #4f5d75;
+      --soft: #5a6580;
+      --rule: rgba(45,49,66,.14);
+      --accent: #bf4520;
+      --accent-tint: rgba(191,69,32,.07);
+      --link: #2e5aa8;
+      --sans: 'Geist', system-ui, sans-serif;
+      --serif: 'Instrument Serif', Georgia, serif;
+      --mono: 'Geist Mono', ui-monospace, monospace;
+    }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 400 15px/1.5 var(--sans); }
+    main { max-width: 1600px; margin: 0 auto; padding: 44px 36px 56px; }
+    .eyebrow { margin: 0 0 8px; color: var(--muted); font: 500 11px/1.4 var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+    h1 { margin: 0; font: 400 clamp(34px, 4vw, 52px)/1.05 var(--serif); letter-spacing: -.02em; }
+    .intro { max-width: 900px; margin: 12px 0 26px; color: var(--muted); font-size: 15px; }
+    .diagram-container { width: 100%; overflow-x: auto; border: 1px solid var(--rule); background: var(--paper); }
+    svg { display: block; width: 100%; min-width: 1200px; }
+    .caption { display: grid; grid-template-columns: 1.4fr 1fr; gap: 28px; margin-top: 18px; }
+    .caption p { margin: 0; color: var(--muted); font-size: 13px; }
+    .caption strong { color: var(--ink); font-weight: 600; }
+    @media (max-width: 720px) { main { padding: 28px 16px 36px; } .caption { grid-template-columns: 1fr; gap: 10px; } }
+    @media print { main { max-width: none; padding: 10mm; } .diagram-container { overflow: visible; border: 0; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">Workflow architecture · Concept draft</p>
+    <h1>From idea to working business</h1>
+    <p class="intro">Abija turns a founder’s idea into a reviewed Business record. The Branding Agent and Website Agent use that shared record and return their outputs to it.</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1440 700" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="idea-workflow-title idea-workflow-desc">
+        <title id="idea-workflow-title">From idea to working business</title>
+        <desc id="idea-workflow-desc">A founder shares an idea with Abija, who clarifies it and combines cited market evidence into a Business record. The Branding Agent creates a brand kit, hands it to the Website Agent, and both agents return their outputs to the shared record.</desc>
+        <defs>
+          <pattern id="workflow-dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="11" cy="11" r=".8" fill="rgba(45,49,66,.09)"/></pattern>
+          <marker id="workflow-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0 L8 3 L0 6 Z" fill="#4f5d75"/></marker>
+          <marker id="workflow-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0 L8 3 L0 6 Z" fill="#bf4520"/></marker>
+          <marker id="workflow-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0 L8 3 L0 6 Z" fill="#2e5aa8"/></marker>
+          <marker id="workflow-arrow-start" markerWidth="8" markerHeight="6" refX="1" refY="3" orient="auto"><path d="M8 0 L0 3 L8 6 Z" fill="#4f5d75"/></marker>
+        </defs>
+        <rect width="1440" height="700" fill="#f5f5f5"/>
+        <rect width="1440" height="700" fill="url(#workflow-dots)" opacity=".48"/>
+
+        <!-- Workflow zones -->
+        <rect x="36" y="110" width="575" height="500" rx="10" fill="rgba(45,49,66,.018)" stroke="rgba(45,49,66,.12)"/>
+        <rect x="54" y="114" width="116" height="16" fill="#f5f5f5"/>
+        <text x="112" y="125" fill="#5a6580" font-family="'Geist Mono', monospace" font-size="9" font-weight="500" letter-spacing="1.5" text-anchor="middle">DISCOVERY</text>
+        <rect x="640" y="110" width="764" height="500" rx="10" fill="rgba(45,49,66,.018)" stroke="rgba(45,49,66,.12)"/>
+        <rect x="658" y="114" width="172" height="16" fill="#f5f5f5"/>
+        <text x="744" y="125" fill="#5a6580" font-family="'Geist Mono', monospace" font-size="9" font-weight="500" letter-spacing="1.5" text-anchor="middle">SHARED BUSINESS STATE</text>
+
+        <!-- Connectors are behind the components. -->
+        <path d="M286 278 H340" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#workflow-arrow)"/>
+        <rect x="291" y="258" width="44" height="14" rx="2" fill="#f5f5f5"/><text x="313" y="268" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="9" text-anchor="middle" letter-spacing=".5">IDEA</text>
+
+        <path d="M590 278 H670" fill="none" stroke="#bf4520" stroke-width="1.8" marker-end="url(#workflow-arrow-accent)"/>
+        <rect x="594" y="254" width="72" height="14" rx="2" fill="#f5f5f5"/><text x="630" y="264" fill="#bf4520" font-family="'Geist Mono', monospace" font-size="9" font-weight="500" text-anchor="middle" letter-spacing=".35">CONCEPT</text>
+
+        <path d="M420 370 V485" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#workflow-arrow)"/>
+        <rect x="377" y="411" width="38" height="14" rx="2" fill="#f5f5f5"/><text x="396" y="421" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8.5" text-anchor="middle">QUERIES</text>
+        <path d="M518 485 V370" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#workflow-arrow)"/>
+        <rect x="523" y="425" width="82" height="14" rx="2" fill="#f5f5f5"/><text x="564" y="435" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8.5" text-anchor="middle">CITED FINDINGS</text>
+
+        <path d="M670 423 H626 Q618 423 618 415 V362 Q618 354 610 354 H590" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#workflow-arrow)"/>
+        <rect x="592" y="382" width="76" height="14" rx="2" fill="#f5f5f5"/><text x="630" y="392" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8.5" text-anchor="middle">OPEN QUESTIONS</text>
+
+        <path d="M970 224 H1050" fill="none" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#workflow-arrow)"/>
+        <rect x="973" y="204" width="74" height="14" rx="2" fill="#f5f5f5"/><text x="1010" y="214" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8.5" text-anchor="middle">APPROVAL</text>
+
+        <path d="M1050 290 H1018 Q1010 290 1010 298 V390 Q1010 398 1002 398 H970" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#workflow-arrow)"/>
+        <rect x="1017" y="338" width="64" height="14" rx="2" fill="#f5f5f5"/><text x="1049" y="348" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8.5" text-anchor="middle">BRAND KIT</text>
+
+        <path d="M1210 310 V430" fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#workflow-arrow-link)"/>
+        <rect x="1218" y="357" width="116" height="14" rx="2" fill="#f5f5f5"/><text x="1276" y="367" fill="#2e5aa8" font-family="'Geist Mono', monospace" font-size="8.5" text-anchor="middle">BRAND HANDOFF</text>
+
+        <path d="M970 468 H1000 Q1008 468 1008 476 V500 Q1008 508 1016 508 H1050" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#workflow-arrow)"/>
+        <rect x="970" y="443" width="90" height="14" rx="2" fill="#f5f5f5"/><text x="1015" y="453" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8.5" text-anchor="middle">BUSINESS BRIEF</text>
+
+        <path d="M1050 552 H1018 Q1010 552 1010 544 V480 Q1010 472 1002 472 H970" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#workflow-arrow)"/>
+        <rect x="1018" y="522" width="112" height="14" rx="2" fill="#f5f5f5"/><text x="1074" y="532" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8.5" text-anchor="middle">PREVIEW STATUS</text>
+
+        <!-- Components -->
+        <g aria-label="Founder idea">
+          <rect x="56" y="224" width="230" height="108" rx="7" fill="#f5f5f5" stroke="rgba(45,49,66,.28)"/>
+          <rect x="72" y="238" width="42" height="16" rx="3" fill="rgba(45,49,66,.10)"/>
+          <text x="93" y="249" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8" font-weight="600" text-anchor="middle">FOUNDER</text>
+          <text x="72" y="277" fill="#2d3142" font-family="'Geist', system-ui, sans-serif" font-size="18" font-weight="600">User idea</text>
+          <text x="72" y="298" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="12">Opportunity · context · goals</text>
+          <text x="72" y="316" fill="#5a6580" font-family="'Geist Mono', monospace" font-size="9">founder-provided starting point</text>
+        </g>
+
+        <g aria-label="Abija business conversation">
+          <rect x="340" y="210" width="250" height="160" rx="7" fill="#f5f5f5" stroke="rgba(45,49,66,.28)"/>
+          <rect x="356" y="224" width="48" height="16" rx="3" fill="rgba(45,49,66,.10)"/>
+          <text x="380" y="235" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8" font-weight="600" text-anchor="middle">GUIDE</text>
+          <text x="356" y="264" fill="#2d3142" font-family="'Geist', system-ui, sans-serif" font-size="18" font-weight="600">Abija conversation</text>
+          <text x="356" y="286" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="12">Clarify one missing detail at a time</text>
+          <text x="356" y="306" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="12">Separate confirmed facts from hypotheses</text>
+          <text x="356" y="326" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="12">Prepare concept for founder review</text>
+          <text x="356" y="350" fill="#5a6580" font-family="'Geist Mono', monospace" font-size="9">conversation is the interface, not the record</text>
+        </g>
+
+        <g aria-label="Market research inputs">
+          <rect x="340" y="485" width="250" height="135" rx="7" fill="#f5f5f5" stroke="rgba(45,49,66,.28)"/>
+          <rect x="356" y="499" width="62" height="16" rx="3" fill="rgba(45,49,66,.10)"/>
+          <text x="387" y="510" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8" font-weight="600" text-anchor="middle">EVIDENCE</text>
+          <text x="356" y="539" fill="#2d3142" font-family="'Geist', system-ui, sans-serif" font-size="17" font-weight="600">Market research</text>
+          <text x="356" y="561" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="12">Local alternatives · demand signals</text>
+          <text x="356" y="581" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="12">Source links · retrieved evidence</text>
+          <text x="356" y="602" fill="#5a6580" font-family="'Geist Mono', monospace" font-size="9">research claims stay cited and qualified</text>
+        </g>
+
+        <g aria-label="Business record, central durable artifact">
+          <rect x="670" y="150" width="300" height="370" rx="8" fill="rgba(191,69,32,.07)" stroke="#bf4520" stroke-width="1.5"/>
+          <rect x="688" y="166" width="56" height="17" rx="3" fill="rgba(191,69,32,.17)"/>
+          <text x="716" y="178" fill="#bf4520" font-family="'Geist Mono', monospace" font-size="8" font-weight="600" text-anchor="middle">RECORD</text>
+          <text x="688" y="210" fill="#2d3142" font-family="'Geist', system-ui, sans-serif" font-size="21" font-weight="600">Business dossier</text>
+          <text x="688" y="230" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="12">Durable shared source of truth</text>
+          <line x1="688" y1="246" x2="952" y2="246" stroke="rgba(45,49,66,.18)"/>
+          <text x="690" y="271" fill="#2d3142" font-family="'Geist', system-ui, sans-serif" font-size="13" font-weight="500">Idea + business proposal</text>
+          <text x="690" y="300" fill="#2d3142" font-family="'Geist', system-ui, sans-serif" font-size="13" font-weight="500">Products / services</text>
+          <text x="690" y="329" fill="#2d3142" font-family="'Geist', system-ui, sans-serif" font-size="13" font-weight="500">Operating strategy</text>
+          <text x="690" y="358" fill="#2d3142" font-family="'Geist', system-ui, sans-serif" font-size="13" font-weight="500">Target customer</text>
+          <text x="690" y="387" fill="#2d3142" font-family="'Geist', system-ui, sans-serif" font-size="13" font-weight="500">Customer acquisition strategy</text>
+          <text x="690" y="416" fill="#2d3142" font-family="'Geist', system-ui, sans-serif" font-size="13" font-weight="500">Research, sources + assumptions</text>
+          <line x1="688" y1="434" x2="952" y2="434" stroke="rgba(45,49,66,.18)"/>
+          <text x="690" y="458" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="9">FIELDS KEEP THEIR PROVENANCE</text>
+          <rect x="688" y="472" width="76" height="20" rx="3" fill="#f5f5f5" stroke="rgba(45,49,66,.18)"/><text x="726" y="485" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8" text-anchor="middle">CONFIRMED</text>
+          <rect x="771" y="472" width="66" height="20" rx="3" fill="#f5f5f5" stroke="rgba(45,49,66,.18)"/><text x="804" y="485" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8" text-anchor="middle">CITED</text>
+          <rect x="844" y="472" width="92" height="20" rx="3" fill="#f5f5f5" stroke="rgba(45,49,66,.18)" stroke-dasharray="3 2"/><text x="890" y="485" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8" text-anchor="middle">HYPOTHESIS</text>
+          <text x="688" y="507" fill="#5a6580" font-family="'Geist Mono', monospace" font-size="8.5">unknowns remain explicit until answered</text>
+        </g>
+
+        <g aria-label="Branding Agent">
+          <rect x="1050" y="160" width="320" height="150" rx="7" fill="#f5f5f5" stroke="rgba(45,49,66,.28)"/>
+          <rect x="1066" y="174" width="48" height="16" rx="3" fill="rgba(45,49,66,.10)"/>
+          <text x="1090" y="185" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8" font-weight="600" text-anchor="middle">AGENT</text>
+          <text x="1066" y="214" fill="#2d3142" font-family="'Geist', system-ui, sans-serif" font-size="18" font-weight="600">Branding Agent</text>
+          <text x="1066" y="237" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="12">Consumes approved business concept</text>
+          <text x="1066" y="258" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="12">Creates strategy, identity, assets and copy</text>
+          <text x="1066" y="286" fill="#5a6580" font-family="'Geist Mono', monospace" font-size="9">returns brand kit to dossier + website</text>
+        </g>
+
+        <g aria-label="Website Agent">
+          <rect x="1050" y="430" width="320" height="150" rx="7" fill="#f5f5f5" stroke="rgba(45,49,66,.28)"/>
+          <rect x="1066" y="444" width="48" height="16" rx="3" fill="rgba(45,49,66,.10)"/>
+          <text x="1090" y="455" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="8" font-weight="600" text-anchor="middle">AGENT</text>
+          <text x="1066" y="484" fill="#2d3142" font-family="'Geist', system-ui, sans-serif" font-size="18" font-weight="600">Website Agent</text>
+          <text x="1066" y="507" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="12">Uses business dossier + brand kit</text>
+          <text x="1066" y="528" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="12">Builds preview for founder review</text>
+          <text x="1066" y="556" fill="#5a6580" font-family="'Geist Mono', monospace" font-size="9">returns preview and publication status</text>
+        </g>
+
+        <!-- Provenance note -->
+        <line x1="56" y1="650" x2="1384" y2="650" stroke="rgba(45,49,66,.14)"/>
+        <text x="56" y="676" fill="#4f5d75" font-family="'Geist Mono', monospace" font-size="9" font-weight="500" letter-spacing="1">FLOW KEY</text>
+        <line x1="140" y1="673" x2="184" y2="673" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#workflow-arrow)"/><text x="194" y="677" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="11">input / handoff</text>
+        <line x1="310" y1="673" x2="354" y2="673" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#workflow-arrow)"/><text x="364" y="677" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="11">result / feedback</text>
+        <line x1="510" y1="673" x2="554" y2="673" stroke="#bf4520" stroke-width="1.8" marker-end="url(#workflow-arrow-accent)"/><text x="564" y="677" fill="#4f5d75" font-family="'Geist', system-ui, sans-serif" font-size="11">Abija’s structured concept handoff</text>
+        <text x="1384" y="677" fill="#5a6580" font-family="'Geist Mono', monospace" font-size="8.5" text-anchor="end">RUN / CUSTOMER-ACQUISITION EXECUTION IS A LATER CONSUMER</text>
+      </svg>
+    </div>
+    <div class="caption">
+      <p><strong>Core idea:</strong> Abija is the conversation and orchestration layer. The Business dossier is the durable, shared context; specialized agents consume it and write their outputs back.</p>
+      <p><strong>Boundary:</strong> The Run Agent is not shown as an active stage in this sketch. The customer acquisition strategy is captured in the Business dossier for a later execution flow.</p>
+    </div>
+  </main>
+</body>
+</html>

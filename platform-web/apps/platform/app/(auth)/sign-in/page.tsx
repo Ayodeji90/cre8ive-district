@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AuthForm } from "../../../components/auth-form";
 import { auth } from "../../../lib/auth";
 import { authQuery, resolvePostAuthPath, type AuthSearchParams } from "../../../lib/auth-redirect";
+import { isLocalDevAuthEnabled } from "../../../lib/local-dev-auth";
 
 export const metadata: Metadata = { title: "Log in", robots: { index: false, follow: false } };
 
@@ -18,6 +19,7 @@ export default async function SignInPage({ searchParams }: PageProps) {
       mode="sign-in"
       callbackUrl={resolvePostAuthPath(params)}
       switchHref={`/sign-up${authQuery(params)}`}
+      devAuthEnabled={isLocalDevAuthEnabled()}
     />
   );
 }

@@ -17,6 +17,15 @@ class AIServiceNotConfigured(RuntimeError):
 
 
 class AIService(Protocol):
+    async def synthesize_business_concept(
+        self,
+        idea: str,
+        location: str,
+        sources: list[dict],
+        feedback: str | None = None,
+        business_context: dict | None = None,
+    ) -> dict: ...
+
     def respond(
         self,
         conversation_context: dict,
@@ -29,6 +38,18 @@ class AIService(Protocol):
         yield "Hi! What business are we building today?\n"
 
     async def extract_context(self, message_history: list[dict]) -> dict: ...
+
+    async def analyze_intake(
+        self,
+        *,
+        business_id: str | None = None,
+        raw_brief: str | None = None,
+        structured_brief: dict | None = None,
+        conversation_history: list[dict] | None = None,
+        allow_name_generation: bool = False,
+    ) -> dict: ...
+
+    async def generate_strategy_package(self, brief: dict) -> dict: ...
 
     async def generate_strategy(
         self, description: str, industry: str, preferences: dict
@@ -50,4 +71,5 @@ class AIService(Protocol):
         palette: PaletteResult,
         fonts: FontPair,
         logo_urls: list[str],
+        copy: BrandCopy | None = None,
     ) -> ValidationResult: ...

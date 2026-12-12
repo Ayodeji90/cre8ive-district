@@ -5,7 +5,7 @@ import { authQuery, readIdea, type AuthSearchParams } from "../lib/auth-redirect
 import { PlatformLanding } from "../components/landing/platform-landing";
 
 interface PageProps {
-  searchParams?: Promise<AuthSearchParams & { start?: string | string[] }>;
+  searchParams?: Promise<AuthSearchParams>;
 }
 
 export const metadata: Metadata = {
@@ -26,5 +26,5 @@ export default async function PlatformHomePage({ searchParams }: PageProps) {
   const params = searchParams ? await searchParams : undefined;
 
   if (session?.user) redirect(`/workspace${authQuery({ idea: params?.idea })}`);
-  return <PlatformLanding initialIdea={readIdea(params)} startWithIdea={params?.start === "idea"} />;
+  return <PlatformLanding initialIdea={readIdea(params)} />;
 }

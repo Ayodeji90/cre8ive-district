@@ -78,11 +78,6 @@ def _tracked_list(
         )
         is not None
     ]
-    conversation_facts = [
-        fact for fact in extracted_facts if fact.source == BriefSource.CONVERSATION
-    ]
-    if conversation_facts:
-        return conversation_facts
     if structured_values:
         return [
             _explicit_fact(value, BriefSource.STRUCTURED_INPUT)
@@ -121,8 +116,6 @@ async def analyze_brand_brief(
             user_conversation,
             allow_inference=allow_inference,
         )
-        if extracted and extracted.source == BriefSource.CONVERSATION:
-            return extracted
         explicit_value = getattr(structured, field_name) if structured else None
         if explicit_value is not None and explicit_value.strip():
             return _explicit_fact(explicit_value, BriefSource.STRUCTURED_INPUT)
@@ -243,19 +236,24 @@ async def analyze_brand_brief(
     for question in questions:
         if question.required_to_proceed and question.field not in missing:
             missing.append(question.field)
-    questions.sort(key=lambda question: not question.required_to_proceed)
-    questions = questions[:3]
-    question_text = [question.question for question in questions]
+    required_questions = [question for question in questions if question.required_to_proceed]
+    optional_questions = [question for question in questions if not question.required_to_proceed]
+    required_overflow_count = max(0, len(required_questions) - 3)
+    required_questions = required_questions[:3]
+    question_text = [question.question for question in required_questions]
 
-    if missing or questions:
+    if missing:
         return IntakeAnalysisResponse(
             status=IntakeStatus.NEEDS_CLARIFICATION,
             normalized_brief=normalized,
             missing_critical_info=missing,
             follow_up_questions=question_text,
-            clarification_questions=questions,
+            clarification_questions=required_questions,
+            optional_suggestions=optional_questions,
+            required_overflow_count=required_overflow_count,
         )
     return IntakeAnalysisResponse(
         status=IntakeStatus.READY,
         normalized_brief=normalized,
+        optional_suggestions=optional_questions,
     )

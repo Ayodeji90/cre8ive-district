@@ -59,17 +59,25 @@ def build_llm_deployments(settings: Settings) -> list[LLMDeployment]:
         api_key, model, api_base = available[provider]
         if not api_key.strip():
             continue
-        if not model.strip():
+        models = (
+            [item.strip() for item in settings.NVIDIA_NIM_MODELS.split(",") if item.strip()]
+            if provider == "nvidia_nim" and settings.NVIDIA_NIM_MODELS.strip()
+            else [model.strip()] if model.strip() else []
+        )
+        if not models:
             log.warning("llm_provider_skipped_missing_model", provider=provider)
             continue
-        deployments.append(
-            LLMDeployment(
-                provider=provider,
-                model=model.strip(),
-                api_key=api_key,
-                api_base=api_base.strip() or None if api_base else None,
+        if len(models) != len(set(models)):
+            raise ValueError(f"{provider.upper()} model list must not contain duplicates")
+        for configured_model in models:
+            deployments.append(
+                LLMDeployment(
+                    provider=provider,
+                    model=configured_model,
+                    api_key=api_key,
+                    api_base=api_base.strip() or None if api_base else None,
+                )
             )
-        )
     return deployments
 
 
@@ -95,7 +103,18 @@ def build_ai_service(settings: Settings) -> BrandingAI:
             raise
         storage = LocalStorage()
 
-    if settings.IMAGE_PROVIDER == "dalle" or not settings.IDEOGRAM_API_KEY:
+    image_provider_name = settings.IMAGE_PROVIDER.strip().lower()
+    if image_provider_name not in {"ideogram", "dalle"}:
+        raise ValueError(
+            f"Unsupported IMAGE_PROVIDER: {settings.IMAGE_PROVIDER}. "
+            "Expected 'ideogram' or 'dalle'."
+        )
+    if image_provider_name == "ideogram" and not settings.IDEOGRAM_API_KEY.strip():
+        raise RuntimeError("IDEOGRAM_API_KEY is required when IMAGE_PROVIDER=ideogram")
+    if image_provider_name == "dalle" and not settings.OPENAI_API_KEY.strip():
+        raise RuntimeError("OPENAI_API_KEY is required when IMAGE_PROVIDER=dalle")
+
+    if image_provider_name == "dalle":
         from branding_agent.providers.image_gen.dalle import DalleProvider
 
         image_provider = DalleProvider(api_key=settings.OPENAI_API_KEY, storage=storage)

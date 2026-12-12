@@ -19,6 +19,11 @@ class Website(UUIDMixin, TimestampMixin, Base):
     brand_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("brands.id", ondelete="SET NULL")
     )
+    # Preview and publication are deliberately separate. ``site_id`` identifies
+    # the generated draft at the Website Agent; ``deployment_url`` only becomes
+    # set after an approved publish succeeds, so a draft can never look live.
+    site_id: Mapped[str | None] = mapped_column(String(100), index=True)
+    preview_url: Mapped[str | None] = mapped_column(String(500))
     deployment_url: Mapped[str | None] = mapped_column(String(500))
     custom_domain: Mapped[str | None] = mapped_column(String(200))
     vercel_id: Mapped[str | None] = mapped_column(String(100))
@@ -31,6 +36,9 @@ class Website(UUIDMixin, TimestampMixin, Base):
     )
     last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
 
 
 __all__ = ["Website"]

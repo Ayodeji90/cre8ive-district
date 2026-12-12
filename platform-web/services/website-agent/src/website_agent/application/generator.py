@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import unicodedata
+from urllib.parse import urlparse
 from uuid import uuid4
 
 import httpx
@@ -24,35 +25,67 @@ class WebsiteCopyGenerationError(RuntimeError):
     pass
 
 
-class OpenRouterWebsiteCopyClient:
-    def __init__(self, api_key: str, api_base: str, model: str) -> None:
+class NvidiaNimWebsiteCopyClient:
+    def __init__(self, api_key: str, api_base: str, models: list[str]) -> None:
         self._api_key = api_key
         self._api_base = api_base.rstrip("/")
-        self._model = model
+        if not models:
+            raise ValueError("At least one NVIDIA NIM model is required.")
+        if len(models) != len(set(models)):
+            raise ValueError("NVIDIA_NIM_MODELS must not contain duplicates.")
+        self._models = models
 
     async def complete(self, messages: list[dict[str, str]]) -> str:
-        try:
-            async with httpx.AsyncClient(timeout=45.0) as client:
-                response = await client.post(
-                    f"{self._api_base}/chat/completions",
-                    headers={"Authorization": f"Bearer {self._api_key}"},
-                    json={
-                        "model": self._model,
-                        "temperature": 0.5,
-                        "max_tokens": 1800,
-                        "response_format": {"type": "json_object"},
-                        "messages": messages,
-                    },
-                )
-                response.raise_for_status()
-                content = response.json()["choices"][0]["message"]["content"]
-                if not isinstance(content, str) or not content.strip():
-                    raise WebsiteCopyGenerationError("Copy provider returned an empty response.")
-                return content
-        except WebsiteCopyGenerationError:
-            raise
-        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
-            raise WebsiteCopyGenerationError("Website copy generation failed.") from exc
+        retryable_statuses = {404, 408, 429}
+        last_error: Exception | None = None
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            for model in self._models:
+                try:
+                    response = await client.post(
+                        f"{self._api_base}/chat/completions",
+                        headers={"Authorization": f"Bearer {self._api_key}"},
+                        json={
+                            "model": model,
+                            "temperature": 0.5,
+                            "max_tokens": 1800,
+                            "response_format": {"type": "json_object"},
+                            "messages": messages,
+                        },
+                    )
+                    response.raise_for_status()
+                    content = response.json()["choices"][0]["message"]["content"]
+                    if not isinstance(content, str) or not content.strip():
+                        raise WebsiteCopyGenerationError(
+                            "Copy provider returned an empty response."
+                        )
+                    return content
+                except httpx.HTTPStatusError as exc:
+                    status_code = exc.response.status_code
+                    if status_code not in retryable_statuses and status_code < 500:
+                        raise WebsiteCopyGenerationError(
+                            "Website copy generation failed."
+                        ) from exc
+                    last_error = exc
+                    logger.warning(
+                        "website_copy_model_unavailable",
+                        extra={"model": model, "status_code": status_code},
+                    )
+                except httpx.TransportError as exc:
+                    last_error = exc
+                    logger.warning(
+                        "website_copy_model_connection_failed",
+                        extra={"model": model, "error_type": type(exc).__name__},
+                    )
+                except WebsiteCopyGenerationError:
+                    raise
+                except (KeyError, IndexError, TypeError, ValueError) as exc:
+                    raise WebsiteCopyGenerationError(
+                        "Website copy generation failed."
+                    ) from exc
+
+        raise WebsiteCopyGenerationError(
+            "All configured NVIDIA NIM models failed for website copy generation."
+        ) from last_error
 
 
 def slugify(text: str) -> str:
@@ -60,6 +93,33 @@ def slugify(text: str) -> str:
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
     cleaned = re.sub(r"[^\w\s-]", "", text.lower()).strip()
     return re.sub(r"[-\s]+", "-", cleaned) or "site"
+
+
+def validate_subdomain(subdomain: str) -> str:
+    value = slugify(subdomain)
+    reserved = {"www", "api", "app", "admin", "mail", "ftp", "dashboard", "preview"}
+    if value in reserved:
+        raise WebsiteCopyGenerationError("This subdomain is reserved.")
+    if len(value) > 63 or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", value):
+        raise WebsiteCopyGenerationError("Invalid subdomain.")
+    return value
+
+
+def validate_custom_domain(domain: str | None) -> str | None:
+    if domain is None or not domain.strip():
+        return None
+    value = domain.strip().casefold().rstrip(".")
+    parsed = urlparse(f"https://{value}")
+    if (
+        parsed.hostname != value
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+        or len(value) > 253
+        or not re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", value)
+    ):
+        raise WebsiteCopyGenerationError("Invalid custom domain.")
+    return value
 
 
 def select_theme_for_industry(industry: str) -> ThemeType:
@@ -166,9 +226,10 @@ class ContentGenerator:
         business: BusinessInput,
         theme: ThemeType | None = None,
         subdomain: str | None = None,
+        custom_domain: str | None = None,
     ) -> SiteSpec:
         chosen_theme = theme or select_theme_for_industry(business.industry)
-        slug = subdomain or slugify(brand.name)
+        slug = validate_subdomain(subdomain or brand.name)
 
         ai_copy = await self._generate_ai_copy(brand, business)
         pages = self._build_default_pages(brand, business, ai_copy=ai_copy)
@@ -181,6 +242,7 @@ class ContentGenerator:
             business=business,
             pages=pages,
             subdomain=slug,
+            custom_domain=validate_custom_domain(custom_domain),
         )
 
     def _build_default_pages(
@@ -269,7 +331,7 @@ class ContentGenerator:
             SectionSpec(
                 component="about_story",
                 props={
-                    "heading": f"The Story Behind {brand.name}",
+                    "heading": f"About {brand.name}",
                     "paragraphs": ai_copy.get("about_story")
                     or [business.description or f"Welcome to {brand.name}."],
                 },
@@ -334,7 +396,7 @@ class ContentGenerator:
             SectionSpec(
                 component="contact_whatsapp",
                 props={
-                    "heading": "Let's discuss your custom package",
+                    "heading": "Contact",
                     "description": business.description or f"Get in touch with {brand.name}.",
                 },
             ),
@@ -362,20 +424,20 @@ class ContentGenerator:
             ),
             PageSpec(
                 slug="about",
-                title=f"About Us — {brand.name}",
-                meta_description=f"Learn more about {brand.name}, our story, values, and vision.",
+                title=f"About — {brand.name}",
+                meta_description=f"Learn more about {brand.name} and its stated capabilities.",
                 sections=about_sections,
             ),
             PageSpec(
                 slug="services",
-                title=f"Services & Pricing — {brand.name}",
-                meta_description=f"Explore our core offerings and book services with {brand.name}.",
+                title=f"Services — {brand.name}",
+                meta_description=f"Explore the services offered by {brand.name}.",
                 sections=services_sections,
             ),
             PageSpec(
                 slug="contact",
                 title=f"Contact Us — {brand.name}",
-                meta_description=f"Reach out to {brand.name} directly via WhatsApp or email.",
+                meta_description=f"Contact {brand.name} through the channels provided.",
                 sections=contact_sections,
             ),
         ]

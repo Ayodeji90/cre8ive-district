@@ -45,7 +45,9 @@ class FallbackAIService(AIService):
     async def generate_copy(self, strategy) -> BrandCopy:
         raise NotImplementedError("Branding Agent is not configured")
 
-    async def validate_output(self, strategy, palette, fonts, logo_urls) -> ValidationResult:
+    async def validate_output(
+        self, strategy, palette, fonts, logo_urls, copy=None
+    ) -> ValidationResult:
         raise NotImplementedError("Branding Agent is not configured")
 
 

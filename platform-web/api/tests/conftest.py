@@ -89,7 +89,7 @@ class FakeAIService:
     async def generate_copy(self, strategy):
         return BrandCopy(tagline_variants=[strategy.tagline])
 
-    async def validate_output(self, strategy, palette, fonts, logo_urls):
+    async def validate_output(self, strategy, palette, fonts, logo_urls, copy=None):
         return ValidationResult(passed=True)
 
 

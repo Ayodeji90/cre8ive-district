@@ -30,13 +30,14 @@ class Settings(BaseSettings):
     GROQ_MODEL: str = ""
     NVIDIA_NIM_API_KEY: str = ""
     NVIDIA_NIM_MODEL: str = ""
-    NVIDIA_NIM_API_BASE: str = ""
+    NVIDIA_NIM_MODELS: str = ""
+    NVIDIA_NIM_API_BASE: str = "https://integrate.api.nvidia.com/v1"
     OPENROUTER_API_KEY: str = ""
     OPENROUTER_MODEL: str = ""
     OPENROUTER_API_BASE: str = ""
     IDEOGRAM_API_KEY: str = ""
     LLM_PROVIDER: str = ""
-    LLM_ROUTING_ORDER: str = "openrouter"
+    LLM_ROUTING_ORDER: str = "nvidia_nim"
     LLM_PROVIDER_TIMEOUT_SECONDS: float = Field(default=20, gt=0, le=120)
     IMAGE_PROVIDER: str = "ideogram"
     AI_STUB: bool = False
@@ -67,6 +68,12 @@ class Settings(BaseSettings):
             )
             if not has_llm_key:
                 raise ValueError("At least one LLM API key is required in production.")
+            if self.IMAGE_PROVIDER.strip().lower() not in {"ideogram", "dalle"}:
+                raise ValueError("IMAGE_PROVIDER must be 'ideogram' or 'dalle' in production.")
+            if self.IMAGE_PROVIDER.strip().lower() == "ideogram" and not self.IDEOGRAM_API_KEY:
+                raise ValueError("IDEOGRAM_API_KEY is required when IMAGE_PROVIDER=ideogram.")
+            if self.IMAGE_PROVIDER.strip().lower() == "dalle" and not self.OPENAI_API_KEY:
+                raise ValueError("OPENAI_API_KEY is required when IMAGE_PROVIDER=dalle.")
         return self
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")

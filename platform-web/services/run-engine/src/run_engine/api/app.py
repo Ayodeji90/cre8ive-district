@@ -133,7 +133,8 @@ async def health_check():
     return {
         "status": "healthy",
         "service": settings.SERVICE_NAME,
-        "planner_model": settings.PLANNER_MODEL,
+        "planner_model": settings.nvidia_nim_models[0] if settings.nvidia_nim_models else None,
+        "planner_models": settings.nvidia_nim_models,
         "stub_mode": settings.AI_STUB,
     }
 

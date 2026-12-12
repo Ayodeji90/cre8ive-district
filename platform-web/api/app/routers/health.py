@@ -23,6 +23,26 @@ async def health() -> dict:
     return {"status": "ok", "version": __version__}
 
 
+@router.get("/health/ai")
+async def health_ai() -> dict[str, Any]:
+    """Report whether creative AI is configured or running as a local stub.
+
+    The fallback service can produce chat text but cannot generate a brand, so
+    readiness and the workspace must not present it as a working AI pipeline.
+    """
+    from app.llm.factory import FallbackAIService, get_ai_service
+
+    service = get_ai_service(settings)
+    mode = "stub" if isinstance(service, FallbackAIService) else "configured"
+    return {
+        "mode": mode,
+        "creative_generation_available": mode == "configured",
+        "branding_agent_configured": bool(
+            settings.BRANDING_AGENT_URL and settings.BRANDING_AGENT_API_KEY
+        ),
+    }
+
+
 @router.get("/health/db")
 async def health_db(db: AsyncSession = Depends(get_db)) -> dict:
     await db.execute(text("SELECT 1"))
@@ -112,8 +132,12 @@ async def health_deps(response: Response) -> dict[str, Any]:
     healthy = all(item["status"] == "ok" for item in dependencies.values())
     if not healthy:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    from app.llm.factory import FallbackAIService, get_ai_service
+
+    ai_mode = "stub" if isinstance(get_ai_service(settings), FallbackAIService) else "configured"
     return {
         "status": "ok" if healthy else "degraded",
         "version": __version__,
+        "ai": {"mode": ai_mode, "creative_generation_available": ai_mode == "configured"},
         "dependencies": dependencies,
     }
