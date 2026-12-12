@@ -388,6 +388,7 @@ async def decide_approval(
             reviewer_id=user.id,
             decision=payload.decision,
             reviewer_note=payload.reviewer_note,
+            edited_summary=payload.edited_summary,
         )
     except approval_service.ApprovalConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

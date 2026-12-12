@@ -64,6 +64,7 @@ export function AbijaWorkspace({
   const [isDraggingOverlay, setIsDraggingOverlay] = useState(false)
   const [studioTab, setStudioTab] = useState<StudioDeckTab>("website")
   const [isLaunching, setIsLaunching] = useState(false)
+  const [isPublishing, setIsPublishing] = useState(false)
   const [isTopUpOpen, setIsTopUpOpen] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [isSubmittingOnboarding, setIsSubmittingOnboarding] = useState(false)
@@ -321,6 +322,27 @@ export function AbijaWorkspace({
     }
   }, [businessId, sendMessage, websiteStatus])
 
+  const handlePublish = useCallback(async () => {
+    if (!businessId) {
+      setWebsiteStatus("Business context missing")
+      return
+    }
+    setIsPublishing(true)
+    setWebsiteError(null)
+    setWebsiteStatus("Website publishing")
+    try {
+      const result = await websitesApi.publish(businessId)
+      setWebsiteStatus(`Website ${result.status}`)
+      setStateReloadKey((key) => key + 1)
+    } catch (error) {
+      console.error("Website publish error:", error)
+      setWebsiteStatus("Website publish failed")
+      setWebsiteError("Could not publish this preview. Check your connection and try again.")
+    } finally {
+      setIsPublishing(false)
+    }
+  }, [businessId])
+
   const handleNewConversation = useCallback(() => {
     setDeployedUrl(null)
     setPreviewUrl(null)
@@ -436,7 +458,12 @@ export function AbijaWorkspace({
       })
 
       try {
-        await approvalsApi.decide(projectId, item.id, decision)
+        await approvalsApi.decide(
+          projectId,
+          item.id,
+          decision,
+          decision === "approved" ? item.summary : undefined,
+        )
         setStateReloadKey((k) => k + 1)
       } catch (err) {
         // A thrown error can name an endpoint or a status line; log that and
@@ -1098,7 +1125,9 @@ export function AbijaWorkspace({
                     websiteAttempts={websiteAttempts}
                     websiteLastAttempt={websiteLastAttempt}
                     isLaunching={isLaunching}
+                    isPublishing={isPublishing}
                     onLaunch={handleLaunch}
+                    onPublish={handlePublish}
                     onPinInstruction={pinChatInstruction}
                     onOpenChat={() => openChatOverlay("build")}
                   />
@@ -1170,7 +1199,13 @@ export function AbijaWorkspace({
         </button>
         <button
           type="button"
-          onClick={() => (mobileTab === "chat" ? setMobileTab(workspaceView) : openChatOverlay())}
+          onClick={() =>
+            mobileTab === "chat"
+              ? setMobileTab(workspaceView)
+              : workspaceView === "build"
+                ? openChatOverlay("build")
+                : openChatOverlay()
+          }
           className="relative flex flex-col items-center gap-0.5 rounded-xl px-4 py-2 text-[10px] font-bold text-grey-500 transition cursor-pointer"
         >
           <span className="text-base leading-none" aria-hidden="true">◎</span>

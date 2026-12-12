@@ -43,7 +43,11 @@ async def test_approval_decision_does_not_mark_capability_executed(
     response = await client.post(
         f"/api/projects/{project_id}/approvals/{item_id}/decide",
         headers={**auth_headers(customer), "X-Project-API": "1"},
-        json={"decision": "approved", "reviewer_note": "Looks good"},
+        json={
+            "decision": "approved",
+            "reviewer_note": "Looks good",
+            "edited_summary": "Publish the reviewed homepage copy",
+        },
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -51,7 +55,7 @@ async def test_approval_decision_does_not_mark_capability_executed(
         "id": str(item_id),
         "agent_run_id": None,
         "action_type": "deploy_site",
-        "summary": "Publish the approved website",
+        "summary": "Publish the reviewed homepage copy",
         "decision": "approved",
         "decided_at": body["decided_at"],
         "execution_status": "not_started",
@@ -65,6 +69,7 @@ async def test_approval_decision_does_not_mark_capability_executed(
         # Legacy status mirrors the canonical decision; an executor-less action
         # still must not claim it ran.
         assert saved.status == "approved"
+        assert saved.payload_json["summary"] == "Publish the reviewed homepage copy"
         assert saved.reviewer_id == customer.id
         assert saved.decided_at is not None
         assert saved.executed_at is None

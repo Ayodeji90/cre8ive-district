@@ -16,7 +16,9 @@ interface BuildViewProps {
   websiteAttempts?: number
   websiteLastAttempt?: string | null
   isLaunching?: boolean
+  isPublishing?: boolean
   onLaunch?: () => void
+  onPublish?: () => void
   /** Pin an instruction for Abija (prepended to the next chat message). */
   onPinInstruction?: (instruction: string) => void
   /** Open Abija chat after pinning (Build chat column / mobile sheet). */
@@ -57,7 +59,9 @@ export function BuildView({
   websiteAttempts = 0,
   websiteLastAttempt = null,
   isLaunching = false,
+  isPublishing = false,
   onLaunch,
+  onPublish,
   onPinInstruction,
   onOpenChat,
 }: BuildViewProps) {
@@ -75,7 +79,9 @@ export function BuildView({
   const brandName = context.business_name || state?.business?.name || "Your Brand"
   const liveSiteUrl = safeHttpUrl(deployedUrl)
   const sitePreviewUrl = safeHttpUrl(previewUrl)
-  const frameUrl = liveSiteUrl || sitePreviewUrl
+  // Keep the newest private preview in view when a prior live version exists,
+  // so the user reviews the exact build they are about to publish.
+  const frameUrl = sitePreviewUrl || liveSiteUrl
   const palette = isRecord(context.palette) ? context.palette : state?.latest_brand_kit?.palette_json ?? {}
   const primaryColor =
     typeof palette.primary === "string" && /^#/.test(palette.primary) ? palette.primary : undefined
@@ -438,23 +444,29 @@ export function BuildView({
       <div className="shrink-0 border-t border-grey-200 bg-cream/40 px-4 py-4">
         <button
           type="button"
-          disabled={isLaunching || (!liveSiteUrl && !websiteStatus?.toLowerCase().includes("fail"))}
-          onClick={onLaunch}
+          disabled={
+            isLaunching || isPublishing ||
+            (!sitePreviewUrl && !liveSiteUrl && !websiteStatus?.toLowerCase().includes("fail"))
+          }
+          onClick={sitePreviewUrl ? onPublish : onLaunch}
           className={`flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold transition-all ${
-            !isLaunching && (liveSiteUrl || websiteStatus?.toLowerCase().includes("fail"))
+            !isLaunching && !isPublishing &&
+            (sitePreviewUrl || liveSiteUrl || websiteStatus?.toLowerCase().includes("fail"))
               ? "bg-orange text-white shadow-sm hover:bg-orange-hover active:scale-[0.99] cursor-pointer"
               : "bg-grey-200/80 text-grey-600 cursor-not-allowed"
           }`}
         >
-          {isLaunching ? (
+          {isPublishing || isLaunching ? (
             <>
               <span className="size-4 animate-spin rounded-full border-2 border-current border-r-transparent" />
-              <span>Publishing your website…</span>
+              <span>{isPublishing ? "Publishing your website…" : "Preparing your website…"}</span>
             </>
+          ) : sitePreviewUrl ? (
+            <span>Publish website</span>
           ) : liveSiteUrl ? (
-            <span>Republish latest version</span>
+            <span>Build a new version</span>
           ) : websiteStatus?.toLowerCase().includes("fail") ? (
-            <span>Retry publish</span>
+            <span>Retry website build</span>
           ) : (
             <span>Publish when your preview is ready</span>
           )}

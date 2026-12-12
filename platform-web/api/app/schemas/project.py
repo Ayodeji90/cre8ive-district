@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # ---------------------------------------------------------------------------
 # Project
@@ -155,6 +155,17 @@ class ApprovalDecision(BaseModel):
 
     decision: str = Field(pattern=r"^(approved|rejected)$")
     reviewer_note: str | None = Field(default=None, max_length=1000)
+    edited_summary: str | None = Field(default=None, min_length=1, max_length=10000)
+
+    @field_validator("edited_summary")
+    @classmethod
+    def strip_edited_summary(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        summary = value.strip()
+        if not summary:
+            raise ValueError("Edited summary cannot be blank")
+        return summary
 
 
 # ---------------------------------------------------------------------------

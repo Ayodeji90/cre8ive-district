@@ -34,11 +34,18 @@ async def decide_approval(
     reviewer_id: uuid.UUID,
     decision: str,
     reviewer_note: str | None = None,
+    edited_summary: str | None = None,
 ) -> ApprovalItem:
     if item.decision is not None or item.status != "pending":
         raise ApprovalConflict("This approval is no longer pending")
     if decision not in {"approved", "rejected"}:
         raise ApprovalError(f"Unknown approval decision: {decision}")
+
+    if edited_summary is not None:
+        summary = edited_summary.strip()
+        if not summary:
+            raise ApprovalError("Edited approval summary cannot be empty")
+        item.payload_json = {**(item.payload_json or {}), "summary": summary}
 
     item.decision = decision
     # Keep the legacy mirror in sync; do not leave a decided item 'pending'.

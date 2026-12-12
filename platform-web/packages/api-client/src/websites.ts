@@ -55,6 +55,13 @@ export const websitesApi = {
       { timeoutMs: GENERATION_TIMEOUT_MS },
     ),
 
+  publish: (businessId: string) =>
+    apiClient.request<GenerateWebsiteResponse>(
+      `/api/websites/${encodeURIComponent(businessId)}/publish`,
+      { method: "POST" },
+      { timeoutMs: GENERATION_TIMEOUT_MS },
+    ),
+
   getStatus: (businessId: string) =>
     apiClient.request<WebsiteStatusResponse>(`/api/websites/${encodeURIComponent(businessId)}/status`),
 };

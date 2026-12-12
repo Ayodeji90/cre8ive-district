@@ -12,13 +12,18 @@ export type ApprovalDecision = 'approved' | 'rejected'
  */
 export const approvalsApi = {
   /** POST /api/projects/{project_id}/approvals/{approval_id}/decide */
-  decide: (projectId: string, approvalId: string, decision: ApprovalDecision) =>
+  decide: (
+    projectId: string,
+    approvalId: string,
+    decision: ApprovalDecision,
+    editedSummary?: string,
+  ) =>
     apiClient.request<ApprovalItem>(
       `/api/projects/${encodeURIComponent(projectId)}/approvals/${encodeURIComponent(approvalId)}/decide`,
       {
         method: 'POST',
         headers: { 'X-Project-API': '1' },
-        body: JSON.stringify({ decision }),
+        body: JSON.stringify({ decision, edited_summary: editedSummary }),
       }
     ),
 }
