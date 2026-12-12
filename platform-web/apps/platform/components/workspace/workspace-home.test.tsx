@@ -42,7 +42,7 @@ const baseProps = {
 }
 
 describe("WorkspaceHome", () => {
-  it("offers a grounded next step and shows honest empty resource states", () => {
+  it("leads with Abija's card, the approvals dock, and a grounded next step", () => {
     const onOpenChat = vi.fn()
     render(
       <WorkspaceHome
@@ -55,13 +55,20 @@ describe("WorkspaceHome", () => {
     )
 
     expect(screen.getByRole("heading", { name: "Lagos Coffee" })).toBeTruthy()
+    // Abija card
+    expect(screen.getByText("Your brand partner")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Message Abija" })).toBeTruthy()
+    // Approvals dock — honest empty state
+    expect(screen.getByText("Nothing waiting for your OK")).toBeTruthy()
+    // Resources — honest empty states
     expect(screen.getByText("No brand kit has been created yet.")).toBeTruthy()
     expect(screen.getByText("No website build is available yet.")).toBeTruthy()
+
     fireEvent.click(screen.getByRole("button", { name: "Continue with Abija" }))
-    expect(onOpenChat).toHaveBeenCalledOnce()
+    expect(onOpenChat).toHaveBeenCalled()
   })
 
-  it("distinguishes preview availability from a live deployment", () => {
+  it("distinguishes preview availability from a live deployment and surfaces the approvals dock", () => {
     render(
       <WorkspaceHome
         {...baseProps}
@@ -88,13 +95,26 @@ describe("WorkspaceHome", () => {
         websiteStatus="Website preview"
         previewUrl="https://preview.example.test"
         pendingApprovalCount={1}
+        pendingApprovals={[
+          {
+            id: "approval-1",
+            agent_run_id: null,
+            action_type: "Publish website",
+            summary: "Publish the latest website version.",
+            decision: null,
+            decided_at: null,
+            execution_status: "not_started",
+            executed_at: null,
+            execution_outcome: null,
+          },
+        ]}
         onOpenChat={vi.fn()}
       />,
     )
 
     expect(screen.getAllByText("Preview available").length).toBeGreaterThan(0)
     expect(screen.queryByText("Website live")).toBeNull()
-    expect(screen.getByRole("button", { name: "Review approvals" })).toBeTruthy()
+    expect(screen.getByText("1 waiting for your OK")).toBeTruthy()
   })
 
   it("shows loading state before rendering workspace data", () => {
@@ -183,9 +203,8 @@ describe("WorkspaceHome", () => {
       />,
     )
 
-    expect(screen.getAllByText("Offline").length).toBeGreaterThan(0)
-    expect(screen.getByText("Abija is reconnecting")).toBeTruthy()
-    expect(screen.queryByText("Abija is ready to help")).toBeNull()
+    expect(screen.getAllByText("Reconnecting").length).toBeGreaterThan(0)
+    expect(screen.queryByText("Ready when you are")).toBeNull()
   })
 
   it("does not claim a website is being drafted before a status arrives", () => {

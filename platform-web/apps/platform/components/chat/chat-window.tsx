@@ -16,6 +16,14 @@ interface ChatWindowProps {
   onSendMessage: (text: string) => void;
   onRestartChat?: () => void;
   onInputRef?: (input: HTMLTextAreaElement | null) => void;
+  /** When provided, a close (×) button is shown — used by the overlay/sheet presentations. */
+  onClose?: () => void;
+  /**
+   * Instructions pinned from the Build preview (Select / Edit text / Swap photo).
+   * They wait above the message box and are prepended to the next sent message.
+   */
+  selectionChips?: string[];
+  onRemoveChip?: (chip: string) => void;
 }
 
 const STARTER_IDEAS = [
@@ -36,6 +44,36 @@ const STARTER_IDEAS = [
 const ASSISTANT_RESPONSE_CLASS =
   "whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[15px] leading-7";
 
+/** The reply Abija would suggest next, mirroring QuickActions' first option per stage. */
+function suggestedReplyFor(context: ExtractedBrandContext): string | null {
+  const stage = context.conversation_stage ?? "greeting";
+  if (context.ready_to_generate || stage === "summary_confirm") {
+    return "Yes, create my brand and website now";
+  }
+  if (stage === "style_preferences") return "Modern, clean and luxury";
+  if (stage === "target_audience" || stage === "industry_refine") {
+    return "Young urban professionals in Lagos & Abuja";
+  }
+  return null;
+}
+
+/** Elapsed seconds while Abija works, so \u201cworking\u201d never looks frozen. */
+function useWorkingSeconds(isThinking: boolean): number {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!isThinking) {
+      setSeconds(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      setSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isThinking]);
+  return seconds;
+}
+
 export function ChatWindow({
   messages,
   streamingContent,
@@ -45,26 +83,50 @@ export function ChatWindow({
   error,
   onSendMessage,
   onInputRef,
+  onClose,
+  selectionChips = [],
+  onRemoveChip,
 }: ChatWindowProps) {
+  const [localChips, setLocalChips] = useState<string[]>([]);
+  // Chips come from the workspace (Build preview pins). Local state mirrors
+  // them so the component also works standalone; the workspace list wins
+  // when it passes its own.
+  const chips = onRemoveChip ? selectionChips : localChips;
   const [inputText, setInputText] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const connectionFailed = !isConnected && Boolean(error);
+  const workingSeconds = useWorkingSeconds(isThinking);
+  const suggestion = suggestedReplyFor(context);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, streamingContent, isThinking]);
 
   const handleSend = () => {
-    if (!inputText.trim() || isThinking || !isConnected) return;
-    onSendMessage(inputText.trim());
+    const text = inputText.trim();
+    if ((!text && chips.length === 0) || isThinking || !isConnected) return;
+    const composed = [...chips, text].filter(Boolean).join("\n");
+    onSendMessage(composed);
     setInputText("");
+    if (!onRemoveChip) setLocalChips([]);
     if (inputRef.current) {
       inputRef.current.style.height = "auto";
     }
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Tab in an empty box takes Abija's gray suggestion, like Foundable.
+    if (e.key === "Tab" && !inputText && suggestion && isConnected && !isThinking) {
+      e.preventDefault();
+      setInputText(suggestion);
+      const el = inputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(suggestion.length, suggestion.length);
+      }
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSend();
@@ -77,8 +139,54 @@ export function ChatWindow({
     e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
   };
 
+  const statusLabel = isConnected
+    ? "Connected"
+    : connectionFailed
+      ? "Connection issue"
+      : "Connecting";
+
   return (
     <div className="flex h-full w-full flex-col bg-[#FAF9F3]">
+      {/* Chat header: who you're talking to, and how to put this away */}
+      <div className="flex shrink-0 items-center gap-2.5 border-b border-grey-200 bg-white/85 px-4 py-2.5 backdrop-blur-xs">
+        <AbijaAvatar size="sm" isThinking={isThinking} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-bold text-charcoal">
+            Abija <span className="font-normal text-grey-400">· your brand partner</span>
+          </p>
+          <p className="flex items-center gap-1.5 text-[11px] text-grey-500">
+            <span
+              className={`size-1.5 rounded-full ${
+                isConnected
+                  ? "bg-success"
+                  : connectionFailed
+                    ? "bg-error"
+                    : "bg-warning animate-pulse"
+              }`}
+              aria-hidden="true"
+            />
+            {isThinking ? `Working… ${workingSeconds}s` : statusLabel}
+          </p>
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close chat"
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-grey-600 transition hover:bg-grey-100 hover:text-charcoal cursor-pointer"
+          >
+            <svg className="size-4" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path
+                d="M6 6l8 8M14 6l-8 8"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        )}
+      </div>
+
       {/* Stage Stepper Banner */}
       <ChatStageStepper context={context} />
 
@@ -144,6 +252,11 @@ export function ChatWindow({
                     }`}
                   >
                     <span>{isAbija ? "Abija" : "You"}</span>
+                    {!isAbija && isConnected && (
+                      <span aria-hidden="true" title="Abija has read this">
+                        ✓✓
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -165,6 +278,17 @@ export function ChatWindow({
                     <span className="size-2 rounded-full bg-orange animate-bounce [animation-delay:-0.3s]" />
                     <span className="size-2 rounded-full bg-orange animate-bounce [animation-delay:-0.15s]" />
                     <span className="size-2 rounded-full bg-orange animate-bounce" />
+                  </div>
+                )}
+                {isThinking && (
+                  <div className="mt-2 border-t border-grey-100 pt-2 text-[11px] text-grey-500">
+                    <p className="font-semibold text-charcoal">
+                      {streamingContent ? "Working on your request" : "Thinking"}
+                      {workingSeconds > 0 ? ` · ${workingSeconds}s` : ""}
+                    </p>
+                    <p className="mt-0.5">
+                      You can type below to steer Abija — your message joins the queue.
+                    </p>
                   </div>
                 )}
                 <span className="mt-1.5 block text-[10px] font-medium text-grey-400">Abija</span>
@@ -195,6 +319,43 @@ export function ChatWindow({
             disabled={!isConnected || isThinking}
           />
 
+          {!inputText && suggestion && isConnected && !isThinking && (
+            <button
+              type="button"
+              onClick={() => setInputText(suggestion)}
+              className="mb-2 block w-full truncate rounded-lg px-2 py-1 text-left text-xs text-grey-400 transition hover:bg-cream/60 hover:text-grey-600 cursor-pointer"
+              title="Press Tab to use this suggestion"
+            >
+              Abija suggests: <span className="italic">“{suggestion}”</span>{" "}
+              <span className="text-[10px] font-semibold">— press Tab</span>
+            </button>
+          )}
+
+          {chips.length > 0 && (
+            <div className="mb-2 flex flex-wrap items-center gap-1.5" aria-label="Pinned website changes">
+              {chips.map((chip) => (
+                <span
+                  key={chip}
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-orange/25 bg-orange-light py-1 pl-3 pr-1.5 text-[11px] font-medium text-orange-hover"
+                >
+                  <span className="max-w-56 truncate sm:max-w-80">{chip}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove pinned change: ${chip}`}
+                    onClick={() =>
+                      onRemoveChip ? onRemoveChip(chip) : setLocalChips((current) => current.filter((c) => c !== chip))
+                    }
+                    className="flex size-4 shrink-0 items-center justify-center rounded-full bg-white/70 text-orange-hover transition hover:bg-white cursor-pointer"
+                  >
+                    <svg className="size-2.5" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M6 6l8 8M14 6l-8 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                    </svg>
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
           <div className="relative flex items-end gap-2 rounded-2xl border border-grey-200 bg-cream/40 p-2 transition-all focus-within:border-orange focus-within:bg-white focus-within:ring-2 focus-within:ring-orange/15">
             <textarea
               ref={(input) => {
@@ -216,7 +377,7 @@ export function ChatWindow({
             />
             <button
               type="button"
-              disabled={!inputText.trim() || !isConnected || isThinking}
+              disabled={(!inputText.trim() && chips.length === 0) || !isConnected || isThinking}
               onClick={handleSend}
               className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-orange text-white shadow-xs transition-all hover:bg-orange-hover active:scale-95 disabled:pointer-events-none disabled:opacity-40 cursor-pointer"
               aria-label="Send message to Abija"

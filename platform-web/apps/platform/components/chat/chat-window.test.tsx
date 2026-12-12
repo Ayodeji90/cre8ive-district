@@ -76,7 +76,8 @@ describe("ChatWindow response presentation", () => {
     expect(
       screen.getByPlaceholderText("Connection issue — reload the workspace to retry"),
     ).toBeTruthy();
-    expect(screen.getByText("Connection issue", { exact: true })).toBeTruthy();
+    // Header status and input-footer status both name the failure.
+    expect(screen.getAllByText("Connection issue", { exact: true }).length).toBeGreaterThan(0);
     expect(screen.queryByPlaceholderText("Connecting to Abija...")).toBeNull();
     // The failure is announced to screen readers, not only painted.
     expect(screen.getByRole("alert").textContent).toContain("could not connect");
