@@ -39,16 +39,21 @@ clarification questions. The shared v1 JSON Schemas live in
 
 ## LLM provider routing
 
-Copy `.env.example` to `.env` and add keys for the providers you want to use.
-`LLM_ROUTING_ORDER` controls the sequential order; a deployment is included only
-when both its API key and model are configured. The default order is Groq,
-NVIDIA NIM, OpenRouter, Anthropic, then OpenAI. NVIDIA NIM and OpenRouter can
-also use their respective optional API base URL settings.
+Copy `.env.example` to `.env`, leave `AI_STUB=true` until inference is ready,
+then set `NVIDIA_NIM_API_KEY` and one or more `NVIDIA_NIM_MODELS`. List model
+IDs in preference order, separated by commas; the next model is tried when a
+model is unavailable. `NVIDIA_NIM_MODEL` remains supported for a single-model
+configuration. The default `LLM_ROUTING_ORDER=nvidia_nim` prevents requests
+from silently falling back to another provider. `NVIDIA_NIM_API_BASE` defaults
+to `https://integrate.api.nvidia.com/v1`.
+
+You can deliberately add other providers to `LLM_ROUTING_ORDER`; each must have
+both its API key and model configured. Every fallback is a new provider request
+and may use that provider's quota or incur charges.
 
 The router retries the same request context on the next configured provider only
-for rate limits, connection errors, server errors, and timeouts. Other errors
-are returned immediately. Every fallback is a new provider request and may use
-that provider's quota or incur charges. `LLM_PROVIDER_TIMEOUT_SECONDS` sets the
+for model-not-found, rate-limit, connection, server, and timeout errors. Other
+errors are returned immediately. `LLM_PROVIDER_TIMEOUT_SECONDS` sets the
 per-provider timeout. For streaming, failover is allowed only before the first
 content chunk, so an interrupted partial response is returned as an error rather
 than being silently restarted.

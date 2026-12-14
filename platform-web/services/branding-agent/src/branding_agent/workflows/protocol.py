@@ -9,9 +9,19 @@ from branding_agent.domain.ai_models import (
     ValidationResult,
 )
 from branding_agent.domain.brief import BriefExtraction
+from branding_agent.domain.concept import BusinessConceptDraft
 
 
 class BrandingAI(Protocol):
+    async def synthesize_business_concept(
+        self,
+        idea: str,
+        location: str,
+        sources: list[dict],
+        feedback: str | None = None,
+        business_context: dict | None = None,
+    ) -> BusinessConceptDraft: ...
+
     async def extract_brand_brief(
         self,
         raw_brief: str | None,
@@ -45,4 +55,5 @@ class BrandingAI(Protocol):
         palette: PaletteResult,
         fonts: FontPair,
         logo_urls: list[str],
+        copy: BrandCopy | None = None,
     ) -> ValidationResult: ...

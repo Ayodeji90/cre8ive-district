@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -75,7 +75,7 @@ class IntakeRequest(BaseModel):
     raw_brief: str | None = Field(default=None, max_length=20_000)
     structured_brief: StructuredBrandBrief | None = None
     conversation_history: list[ConversationMessage] = Field(default_factory=list, max_length=40)
-    allow_name_generation: bool = True
+    allow_name_generation: bool = False
 
     @model_validator(mode="after")
     def require_brief_content(self) -> "IntakeRequest":
@@ -239,6 +239,7 @@ class NormalizedBrandBrief(BaseModel):
     desired_mood: TrackedFact | None = None
     differentiators: list[TrackedFact] = Field(default_factory=list)
     must_avoid: list[TrackedFact] = Field(default_factory=list)
+    business_concept: dict[str, Any] | None = None
     naming_mode: Literal["existing_name", "suggest_names", "needs_name_choice"] = "suggest_names"
 
 
@@ -251,6 +252,8 @@ class IntakeAnalysisResponse(BaseModel):
     missing_critical_info: list[str] = Field(default_factory=list)
     follow_up_questions: list[str] = Field(default_factory=list, max_length=3)
     clarification_questions: list[ClarificationQuestion] = Field(default_factory=list, max_length=3)
+    optional_suggestions: list[ClarificationQuestion] = Field(default_factory=list, max_length=20)
+    required_overflow_count: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def validate_intake_state(self) -> "IntakeAnalysisResponse":
@@ -264,7 +267,7 @@ class IntakeAnalysisResponse(BaseModel):
                 or self.follow_up_questions
                 or self.clarification_questions
             ):
-                raise ValueError("Ready intake cannot contain missing fields or questions")
+                raise ValueError("Ready intake cannot contain missing fields or required questions")
             if self.normalized_brief.core_offering is None:
                 raise ValueError("Ready intake requires a core offering")
             if self.normalized_brief.naming_mode == "existing_name":

@@ -90,6 +90,50 @@ def validate_strategy(
         if not getattr(strategy, field).strip():
             add("required_text_missing", field, f"{field} must not be blank.")
 
+    import re
+
+    confirmed_facts = [
+        fact.value.strip().casefold()
+        for fact in [
+            brief.business_name,
+            brief.core_offering,
+            brief.industry,
+            brief.target_audience,
+            brief.market_or_geography,
+            brief.desired_mood,
+            *brief.products_or_services,
+            *brief.brand_personality,
+            *brief.style_keywords,
+            *brief.differentiators,
+            *brief.must_avoid,
+        ]
+        if fact is not None and fact.source != BriefSource.INFERRED and fact.value.strip()
+    ]
+    claim_patterns = (
+        r"\b\d[\d,.]*(?:%| customers?| clients?| locations?| years?| awards?| certifications?)\b",
+        r"\b(?:founded|established|started|guaranteed|award-winning)\b",
+    )
+    for field_name in ("brand_story", "elevator_pitch", "positioning"):
+        text = getattr(strategy, field_name)
+        unsupported = False
+        for pattern in claim_patterns:
+            for claim_match in re.finditer(pattern, text, re.I):
+                claim = claim_match.group(0).strip().casefold()
+                if not any(
+                    claim in confirmed_fact or confirmed_fact in claim
+                    for confirmed_fact in confirmed_facts
+                ):
+                    unsupported = True
+                    break
+            if unsupported:
+                break
+        if unsupported:
+            add(
+                "unsupported_factual_claim",
+                field_name,
+                "Remove or revise unsupported history, credentials, counts, guarantees, or operating claims.",
+            )
+
     provided_name = _value(brief.business_name)
     if provided_name and strategy.primary_name.strip() != provided_name:
         add(
@@ -216,6 +260,7 @@ def _strategy_inputs(brief: NormalizedBrandBrief) -> tuple[str, str, dict[str, o
         "must_avoid": _list_values(brief.must_avoid),
         "naming_mode": brief.naming_mode,
         "inferred_assumptions": _inferred_assumptions(brief),
+        "business_concept": brief.business_concept,
     }
     return description, industry, preferences
 

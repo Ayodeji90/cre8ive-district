@@ -12,12 +12,17 @@ from branding_agent.domain.ai_models import (
     ValidationResult,
 )
 from branding_agent.domain.brief import BriefExtraction
+from branding_agent.domain.concept import BusinessConceptDraft
 from branding_agent.domain.fonts import FONT_PAIRS, get_font_pair
 from branding_agent.logging import get_logger
-from branding_agent.prompts import render_prompt
+from branding_agent.prompts import load_business_requirements, render_prompt
 from branding_agent.providers._llm import LLMProvider
 from branding_agent.providers.image_gen.base import ImageProvider
-from branding_agent.quality.validation import validate_brand_output, validate_palette
+from branding_agent.quality.validation import (
+    validate_brand_copy,
+    validate_brand_output,
+    validate_palette,
+)
 
 log = get_logger(__name__)
 
@@ -58,6 +63,41 @@ class RealAIService:
         )
         return BriefExtraction.model_validate_json(response.content)
 
+    async def synthesize_business_concept(
+        self,
+        idea: str,
+        location: str,
+        sources: list[dict],
+        feedback: str | None = None,
+        business_context: dict | None = None,
+    ) -> BusinessConceptDraft:
+        prompt = render_prompt("concept_synthesis")
+        data = json.dumps(
+            {
+                "idea": idea,
+                "location": location,
+                "sources": sources,
+                "business_context": business_context or {},
+                "revision_feedback": feedback,
+            },
+            ensure_ascii=False,
+        )
+        response = await self._llm.complete(
+            [{"role": "system", "content": prompt}, {"role": "user", "content": data}],
+            response_format=BusinessConceptDraft,
+            temperature=0.2,
+        )
+        concept = BusinessConceptDraft.model_validate_json(response.content)
+        allowed_sources = {str(source.get("url")) for source in sources}
+        for field in (concept.competitors_and_alternatives, concept.demand_signals):
+            for item in field:
+                source_url = item.get("url") or item.get("source_url")
+                if source_url not in allowed_sources:
+                    raise ValueError("Concept finding refers to an unprovided research source")
+        if any(source not in allowed_sources for source in concept.sources):
+            raise ValueError("Concept cites a source that was not supplied")
+        return concept
+
     async def respond(
         self,
         conversation_context: dict,
@@ -67,7 +107,12 @@ class RealAIService:
         stage = conversation_context.get("conversation_stage", "greeting")
         extracted = conversation_context
 
-        system = render_prompt("abija_system", stage=stage, extracted=extracted)
+        system = render_prompt(
+            "abija_system",
+            stage=stage,
+            extracted=extracted,
+            business_requirements=load_business_requirements(),
+        )
         messages: list[dict] = [{"role": "system", "content": system}]
         messages.extend(message_history)
         if new_message:
@@ -79,7 +124,11 @@ class RealAIService:
     async def extract_context(self, message_history: list[dict]) -> dict:
         from branding_agent.domain.ai_models import BrandBriefExtract
 
-        prompt = render_prompt("context_extract", conversation=message_history)
+        prompt = render_prompt(
+            "context_extract",
+            conversation=message_history,
+            business_requirements=load_business_requirements(),
+        )
         response = await self._llm.complete(
             [{"role": "user", "content": prompt}],
             response_format=BrandBriefExtract,
@@ -151,7 +200,17 @@ class RealAIService:
         retries = 0
         while not result.passes_wcag_aa and retries < MAX_PALETTE_RETRIES:
             retries += 1
-            failing_pairs = [f"{k}: {v:.1f}" for k, v in result.contrast_scores.items() if v < 4.5]
+            thresholds = {
+                "primary_on_bg": 4.5,
+                "secondary_on_bg": 4.5,
+                "neutral_on_bg": 4.5,
+                "accent_on_bg": 3.0,
+            }
+            failing_pairs = [
+                f"{role}: {score:.2f}:1 (minimum {thresholds[role]:.1f}:1)"
+                for role, score in result.contrast_scores.items()
+                if score < thresholds[role]
+            ]
             fix_prompt = (
                 f"The palette you generated has contrast issues: {', '.join(failing_pairs)}. "
                 f"WCAG AA requires at least 4.5:1 for primary and neutral on background. "
@@ -215,5 +274,12 @@ class RealAIService:
         palette: PaletteResult,
         fonts: FontPair,
         logo_urls: list[str],
+        copy: BrandCopy | None = None,
     ) -> ValidationResult:
-        return await validate_brand_output(strategy, palette, fonts, logo_urls)
+        result = await validate_brand_output(strategy, palette, fonts, logo_urls)
+        if copy is not None:
+            failures = validate_brand_copy(strategy, copy)
+            if failures:
+                result.failures.extend(failures)
+                result.passed = False
+        return result

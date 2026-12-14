@@ -11,6 +11,11 @@ Industry: {{ industry }}
 {% if preferences.mood %}Desired mood: {{ preferences.mood }}{% endif %}
 {% if preferences.brand_personality %}Brand personality: {{ preferences.brand_personality | join(', ') }}{% endif %}
 {% if preferences.differentiators %}Customer-provided differentiators: {{ preferences.differentiators | join('; ') }}{% endif %}
+{% if preferences.business_concept %}
+Founder-approved business concept (use as the source of truth for the offer, customer problem, target customer, location, revenue model hypothesis, research evidence, and open assumptions):
+{{ preferences.business_concept | tojson(indent=2) }}
+Keep research-backed claims tied to the supplied source URLs. Treat all listed assumptions and hypotheses as unconfirmed; do not turn them into factual brand claims.
+{% endif %}
 {% if preferences.must_avoid %}Customer must-avoid constraints: {{ preferences.must_avoid | join('; ') }}{% endif %}
 {% if preferences.inferred_assumptions %}
 Unconfirmed working hypotheses (do not state these as customer-confirmed facts; avoid them or frame them as assumptions):
@@ -44,7 +49,7 @@ Quality standards — your output MUST meet these:
 - The positioning must be specific to THIS business. "Delivering quality service" or "Your trusted partner" are banned. What makes THIS brand different?
 - The tagline must contain no more than 8 words. It should be something you'd remember after hearing it once.
 - Voice attributes must be distinct. Not just "professional, reliable, trustworthy" — those describe every business. What's UNIQUE about how this brand talks?
-- The brand story must read like a story, not a features list. It should have a human beginning.
+- The The brand story must read like a story, not a features list. Do not invent an origin, founding date, founder, award, customer count, guarantee, credential, location, or outcome unless it appears in the confirmed facts. If no origin story is provided, begin with the brand's purpose or customer need rather than inventing a history.
 - The elevator pitch should be a specific, persuasive paragraph of at least 20 words.
 - The target description must identify a meaningful customer context, not merely a broad demographic.
 - Provide at least two distinct alternative names that do not repeat the primary name.
