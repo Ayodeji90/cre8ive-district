@@ -198,19 +198,27 @@ async def reconcile_website_jobs(
         )
         websites = list((await db.execute(stmt)).scalars().all())
         jobs: list[tuple[str, uuid.UUID, str, uuid.UUID | None]] = []
+        publish_enabled = get_settings().WEBSITE_PUBLISH_ENABLED
         for website in websites:
             if website.status in {"generating", "publishing"}:
-                website.status = "queued" if website.status == "generating" else "preview_ready"
-                if website.status == "queued":
+                if website.status == "generating":
+                    website.status = "queued"
                     website.job_token = str(uuid.uuid4())
                     website.attempt_count = 0
-                website.last_error = "Worker stopped before reporting a result; job recovered."
+                    website.last_error = "Worker stopped before reporting a result; job recovered."
+                else:
+                    website.status = "preview_ready"
+                    website.last_error = (
+                        "Publishing is disabled; recovered as a private preview."
+                        if not publish_enabled
+                        else "Worker stopped before reporting a result; job recovered."
+                    )
             elif not website.job_token:
                 website.job_token = str(uuid.uuid4())
             website.updated_at = now
             if website.status == "queued":
                 jobs.append(("preview", website.id, website.job_token or "", None))
-            elif website.status == "preview_ready" and website.site_id:
+            elif publish_enabled and website.status == "preview_ready" and website.site_id:
                 jobs.append(("publish", website.id, "", website.approval_id))
         if jobs:
             await db.commit()
@@ -242,12 +250,13 @@ def _agent_headers() -> dict[str, str]:
 def _payload_for_business(
     business: Business, brand: Brand | None, project: Project | None = None
 ) -> dict[str, Any]:
-    colors = brand.colors if brand and brand.colors else {}
-    fonts = brand.fonts if brand and brand.fonts else {}
-    strategy = brand.strategy if brand and brand.strategy else {}
-    copy = brand.copy if brand and brand.copy else {}
+    colors = brand.colors if brand and isinstance(brand.colors, dict) else {}
+    fonts = brand.fonts if brand and isinstance(brand.fonts, dict) else {}
+    strategy = brand.strategy if brand and isinstance(brand.strategy, dict) else {}
+    copy = brand.copy if brand and isinstance(brand.copy, dict) else {}
     # Colors may be stored either flat or wrapped in a palette object.
-    palette = colors.get("palette") if isinstance(colors.get("palette"), dict) else colors
+    palette_candidate = colors.get("palette")
+    palette = palette_candidate if isinstance(palette_candidate, dict) else colors
     return {
         "brand": {
             "name": business.name,
@@ -384,6 +393,8 @@ async def publish_website_for_business(
 ) -> dict[str, Any]:
     """Publish a reviewed preview and persist the live URL only on success."""
     settings = get_settings()
+    if not settings.WEBSITE_PUBLISH_ENABLED:
+        raise WebsiteGenerationError("Website publishing is disabled.")
     website = await db.get(Website, website_id) if website_id else None
     if website is None:
         website = (
@@ -477,7 +488,8 @@ async def publish_website_for_business(
     website.deployment_url = live_url
     website.custom_domain = actual_domain
     website.vercel_id = deployment.get("deployment_id")
-    website.published_at = datetime.now(UTC)
+    published_at = datetime.now(UTC)
+    website.published_at = published_at
     website.last_error = None
     if approval_id is not None:
         website.approval_id = approval_id
@@ -490,7 +502,7 @@ async def publish_website_for_business(
             approval.execution_outcome = {
                 "live_url": live_url,
                 "deployment_id": deployment.get("deployment_id"),
-                "published_at": website.published_at.isoformat(),
+                "published_at": published_at.isoformat(),
             }
             approval.idempotency_key = approval.idempotency_key or (f"publish:website:{website.id}")
 
@@ -511,6 +523,8 @@ async def request_publication(
     db: AsyncSession, business_id: uuid.UUID, *, user_id: uuid.UUID
 ) -> dict[str, Any]:
     """Owner explicitly approves and queues publication of a reviewed preview."""
+    if not get_settings().WEBSITE_PUBLISH_ENABLED:
+        raise WebsiteGenerationError("Website publishing is disabled.")
     business = await db.get(Business, business_id)
     if business is None:
         raise WebsiteGenerationError("Business not found")

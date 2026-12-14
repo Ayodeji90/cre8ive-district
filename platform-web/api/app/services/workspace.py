@@ -9,15 +9,22 @@ from __future__ import annotations
 from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.logging import get_logger
 from app.models.brand import Brand
 from app.models.business import Business
 from app.models.conversation import Conversation
 from app.models.project import AgentRun, ApprovalItem, BrandKit, Project, SiteBuild
 from app.models.website import Website
-from app.schemas.project import SiteBuildResponse
+from app.schemas.project import (
+    AgentRunResponse,
+    ApprovalItemResponse,
+    BrandKitResponse,
+    SiteBuildResponse,
+)
 from app.schemas.workspace import (
     BrandSummary,
+    BusinessSummary,
     ConversationSummary,
     WebsiteSummary,
     WorkspaceStateResponse,
@@ -87,7 +94,6 @@ async def build_workspace_state(
 
     # Pending approval count (from Project if one is linked)
     pending_approvals = []
-    pending_approval_count = 0
     project_id = None
     latest_brand_kit = None
     latest_site_build = None
@@ -148,7 +154,6 @@ async def build_workspace_state(
             .scalars()
             .all()
         )
-        pending_approval_count = len(pending_approvals)
 
     if latest_site_build is not None:
         latest_site_build = SiteBuildResponse.model_validate(latest_site_build)
@@ -156,17 +161,40 @@ async def build_workspace_state(
             latest_site_build.preview_url = (
                 f"/api/websites/preview/{latest_site_build.sandbox_id}/index"
             )
+        if (
+            not get_settings().WEBSITE_PUBLISH_ENABLED
+            and latest_site_build.build_status == "published"
+        ):
+            latest_site_build.build_status = "preview_ready"
+            latest_site_build.published_url = None
+
+    if website is not None and not get_settings().WEBSITE_PUBLISH_ENABLED:
+        if website.status in {"deployed", "publishing"}:
+            website.status = "preview_ready"
+        website.deployment_url = None
+
+    pending_approval_responses = [
+        ApprovalItemResponse.model_validate(item)
+        for item in pending_approvals
+        if get_settings().WEBSITE_PUBLISH_ENABLED or item.action_type != "deploy_site"
+    ]
 
     return WorkspaceStateResponse(
-        business=business,
+        business=BusinessSummary.model_validate(business),
         project_id=project_id,
-        latest_brand_kit=latest_brand_kit,
+        latest_brand_kit=(
+            BrandKitResponse.model_validate(latest_brand_kit) if latest_brand_kit else None
+        ),
         latest_site_build=latest_site_build,
-        active_runs=active_runs,
-        recent_approvals=recent_approvals,
+        active_runs=[AgentRunResponse.model_validate(item) for item in active_runs],
+        recent_approvals=[
+            ApprovalItemResponse.model_validate(item)
+            for item in recent_approvals
+            if get_settings().WEBSITE_PUBLISH_ENABLED or item.action_type != "deploy_site"
+        ],
         brand=brand,
         website=website,
         active_conversation=conversation,
-        pending_approvals=pending_approvals,
-        pending_approval_count=pending_approval_count,
+        pending_approvals=pending_approval_responses,
+        pending_approval_count=len(pending_approval_responses),
     )

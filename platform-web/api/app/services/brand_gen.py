@@ -287,13 +287,12 @@ async def _generate_strategy(
 ) -> BrandStrategy:
     """Prefer the structured intake package when the agent supports it."""
     intake = preferences.get("intake") if isinstance(preferences, dict) else None
-    generate_package = getattr(ai, "generate_strategy_package", None)
     normalized = (intake or {}).get("normalized_brief") if isinstance(intake, dict) else None
-    if normalized and callable(generate_package):
+    if normalized:
         approved = preferences.get("approved_business_concept")
         if isinstance(approved, dict):
             normalized = {**normalized, "business_concept": approved.get("concept", approved)}
-        package = await generate_package(normalized)
+        package = await ai.generate_strategy_package(normalized)
         if isinstance(package, dict):
             if package.get("status") == "blocked" or package.get("strategy") is None:
                 raise BrandGenerationError(

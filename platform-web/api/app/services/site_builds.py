@@ -214,6 +214,8 @@ async def queue_publish(
     *,
     approval_id: uuid.UUID | None = None,
 ) -> SiteBuild:
+    if not get_settings().WEBSITE_PUBLISH_ENABLED:
+        raise SiteBuildError("Website publishing is disabled")
     project = await db.get(Project, build.project_id)
     if project is None:
         raise SiteBuildError("Project not found")
@@ -247,6 +249,8 @@ async def publish_site_build(
     approval_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     settings = get_settings()
+    if not settings.WEBSITE_PUBLISH_ENABLED:
+        raise SiteBuildError("Website publishing is disabled")
     build = await db.get(SiteBuild, site_build_id)
     if build is None:
         raise SiteBuildError("Site build not found")

@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     # LLM for task planning
     NVIDIA_NIM_API_KEY: str = ""
+    # The founder selected NVIDIA NIM for MVP planning; models are configured explicitly.
     NVIDIA_NIM_MODELS: str = ""
     NVIDIA_NIM_MODEL: str = ""
     NVIDIA_NIM_API_BASE: str = "https://integrate.api.nvidia.com/v1"

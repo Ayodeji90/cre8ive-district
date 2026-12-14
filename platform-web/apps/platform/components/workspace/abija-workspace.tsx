@@ -93,6 +93,7 @@ export function AbijaWorkspace({
 
   // Website deployment tracking
   const [deployedUrl, setDeployedUrl] = useState<string | null>(null)
+  const [publishEnabled, setPublishEnabled] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   // null until a real status arrives; "Drafting in Chat" is a claim, not a default.
   const [websiteStatus, setWebsiteStatus] = useState<string | null>(null)
@@ -163,6 +164,9 @@ export function AbijaWorkspace({
         .getStatus(businessId)
         .then((res) => {
           if (cancelled) return
+          setPublishEnabled(
+            process.env.NEXT_PUBLIC_WEBSITE_PUBLISH_ENABLED === "true" && res.publish_enabled,
+          )
           setWebsiteAttempts(res.attempt_count ?? 0)
           setWebsiteLastAttempt(res.last_attempt_at ?? null)
           if (res?.deployment_url && res.status === "deployed") {
@@ -324,6 +328,7 @@ export function AbijaWorkspace({
   }, [businessId, sendMessage, websiteStatus])
 
   const handlePublish = useCallback(async () => {
+    if (!publishEnabled) return
     if (!businessId) {
       setWebsiteStatus("Business context missing")
       return
@@ -342,7 +347,7 @@ export function AbijaWorkspace({
     } finally {
       setIsPublishing(false)
     }
-  }, [businessId])
+  }, [businessId, publishEnabled])
 
   const handleNewConversation = useCallback(async () => {
     setDeployedUrl(null)
@@ -1007,7 +1012,8 @@ export function AbijaWorkspace({
               onReviseConcept={() => void handleConceptDecision("revise")}
               status={workspaceStatus}
               websiteStatus={websiteStatus}
-              deployedUrl={deployedUrl}
+              deployedUrl={publishEnabled ? deployedUrl : null}
+              publishEnabled={publishEnabled}
               previewUrl={previewUrl}
               pendingApprovalCount={pendingApprovals.length}
               activeRunCount={state?.active_runs.length ?? 0}
@@ -1122,6 +1128,7 @@ export function AbijaWorkspace({
                     context={mergedContext}
                     state={state}
                     deployedUrl={deployedUrl}
+                    publishEnabled={publishEnabled}
                     previewUrl={previewUrl}
                     websiteStatus={websiteStatus}
                     websiteError={websiteError}
@@ -1435,7 +1442,7 @@ export function AbijaWorkspace({
         currentBusinessId={businessId}
         onSelectBusiness={handleSelectBusiness}
         onCreateBusiness={openBusinessForm}
-        deployedUrl={deployedUrl}
+        deployedUrl={publishEnabled ? deployedUrl : null}
       />
 
       <TopUpModal

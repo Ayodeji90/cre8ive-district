@@ -108,8 +108,11 @@ async def test_workspace_state_returns_business_data(client, session_factory, cu
 
 @pytest.mark.asyncio
 async def test_workspace_state_returns_canonical_project_projections(
-    client, session_factory, customer
+    client, session_factory, customer, monkeypatch
 ):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "WEBSITE_PUBLISH_ENABLED", True)
     biz = await _create_business(session_factory, customer.id, "Projection Biz", "projection-biz")
     project = Project(
         user_id=customer.id,

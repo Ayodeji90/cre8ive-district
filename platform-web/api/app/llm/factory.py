@@ -28,6 +28,30 @@ class FallbackAIService(AIService):
     async def extract_context(self, message_history: list[dict]) -> dict:
         return {}
 
+    async def synthesize_business_concept(
+        self,
+        idea: str,
+        location: str,
+        sources: list[dict],
+        feedback: str | None = None,
+        business_context: dict | None = None,
+    ) -> dict:
+        raise NotImplementedError("Branding Agent is not configured")
+
+    async def analyze_intake(
+        self,
+        *,
+        business_id: str | None = None,
+        raw_brief: str | None = None,
+        structured_brief: dict | None = None,
+        conversation_history: list[dict] | None = None,
+        allow_name_generation: bool = False,
+    ) -> dict:
+        raise NotImplementedError("Branding Agent is not configured")
+
+    async def generate_strategy_package(self, brief: dict) -> dict:
+        raise NotImplementedError("Branding Agent is not configured")
+
     async def generate_strategy(
         self, description: str, industry: str, preferences: dict
     ) -> BrandStrategy:

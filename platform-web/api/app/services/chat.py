@@ -457,8 +457,7 @@ async def _apply_intake_analysis(
     questions, readiness) becomes the shared brief for brand and website
     generation. Agents without the contract keep the legacy extraction path.
     """
-    analyze = getattr(ai, "analyze_intake", None)
-    if not callable(analyze) or not conversation.business_id:
+    if not conversation.business_id:
         return
     from app.models.business import Business
 
@@ -469,7 +468,7 @@ async def _apply_intake_analysis(
         structured_name = (
             business.name if not _is_placeholder_business_name(business.name) else None
         )
-        analysis = await analyze(
+        analysis = await ai.analyze_intake(
             business_id=str(business.id),
             raw_brief=business.description,
             structured_brief={

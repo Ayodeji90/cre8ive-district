@@ -76,10 +76,8 @@ export function BrandDeck({
       done: Boolean(state?.latest_brand_kit || swatches.length > 0),
     },
     {
-      label: "Responsive website layout",
-      done: Boolean(
-        state?.website?.deployment_url || state?.latest_site_build?.build_status === "published",
-      ),
+      label: "Website preview",
+      done: Boolean(state?.latest_site_build?.preview_url || state?.website?.status === "preview_ready"),
     },
   ]
 

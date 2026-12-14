@@ -104,6 +104,7 @@ class WebsiteStatusResponse(BaseModel):
     last_attempt_at: datetime | None = None
     last_error: str | None = None
     updated_at: datetime
+    publish_enabled: bool = False
 
 
 async def _queue_preview(db: AsyncSession, business_id: uuid.UUID, user: User) -> dict[str, Any]:
@@ -169,6 +170,8 @@ async def publish_website(
 ) -> dict[str, Any]:
     """Explicitly approve and publish the reviewed preview."""
     await assert_business_owner(db, business_id, user)
+    if not get_settings().WEBSITE_PUBLISH_ENABLED:
+        raise HTTPException(status_code=503, detail="Website publishing is disabled.")
     try:
         return await website_gen.request_publication(db, business_id, user_id=user.id)
     except website_gen.WebsiteGenerationError as exc:
@@ -194,18 +197,24 @@ async def get_website_status(
     if not website:
         raise HTTPException(status_code=404, detail="No website found for this business")
 
+    publish_enabled = get_settings().WEBSITE_PUBLISH_ENABLED
     return WebsiteStatusResponse(
         business_id=website.business_id,
-        status=website.status,
+        status=(
+            website.status
+            if publish_enabled or website.status not in {"deployed", "publishing"}
+            else "preview_ready"
+        ),
         preview_url=website.preview_url,
-        deployment_url=website.deployment_url,
-        custom_domain=website.custom_domain,
+        deployment_url=website.deployment_url if publish_enabled else None,
+        custom_domain=website.custom_domain if publish_enabled else None,
         pages=website.pages or [],
         lighthouse=website.lighthouse,
         approval_id=website.approval_id,
-        published_at=website.published_at,
+        published_at=website.published_at if publish_enabled else None,
         attempt_count=website.attempt_count,
         last_attempt_at=website.last_attempt_at,
         last_error=website.last_error,
         updated_at=website.updated_at,
+        publish_enabled=publish_enabled,
     )

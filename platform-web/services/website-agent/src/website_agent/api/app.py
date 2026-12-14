@@ -129,13 +129,21 @@ async def ready() -> dict[str, Any]:
             ) from exc
     ai_ready = bool(settings.AI_STUB or (copy_client is not None))
     deploy_ready = bool(settings.DEPLOY_STUB or settings.VERCEL_TOKEN)
+    deploy_configured = not settings.WEBSITE_PUBLISH_ENABLED or deploy_ready
     return {
-        "status": "ready" if db_ready and ai_ready and deploy_ready else "degraded",
+        "status": "ready" if db_ready and ai_ready and deploy_configured else "degraded",
         "service": settings.SERVICE_NAME,
         "capabilities": {
             "database": "ready" if db_ready else "unavailable",
             "ai": "ready" if ai_ready else "not_configured",
-            "deployment": "ready" if deploy_ready else "not_configured",
+            "deployment": (
+                "disabled"
+                if not settings.WEBSITE_PUBLISH_ENABLED
+                else "ready"
+                if deploy_ready
+                else "not_configured"
+            ),
+            "website_publish_enabled": settings.WEBSITE_PUBLISH_ENABLED,
         },
     }
 
@@ -204,6 +212,8 @@ async def generate_website(payload: GenerateWebsiteRequest) -> GenerateWebsiteRe
     dependencies=[Depends(require_service_key)],
 )
 async def deploy_website(payload: DeployRequest) -> DeploymentResult:
+    if not settings.WEBSITE_PUBLISH_ENABLED:
+        raise HTTPException(status_code=503, detail="Website publishing is disabled.")
     previous = _generated_deployments.get(payload.site_id)
     if previous is not None:
         return previous

@@ -243,9 +243,12 @@ async def execute_research_run(db: AsyncSession, ai: Any, run_id: uuid.UUID) -> 
     if run is None:
         raise LookupError("Research run not found")
     if run.status == "completed":
-        return await db.scalar(
+        concept = await db.scalar(
             select(BusinessConcept).where(BusinessConcept.research_run_id == run.id)
         )
+        if concept is None:
+            raise LookupError("Completed research run has no saved business concept")
+        return concept
     run.status = "running"
     run.started_at = datetime.now(UTC)
     run.error = None

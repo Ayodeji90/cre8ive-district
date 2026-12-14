@@ -78,6 +78,9 @@ async def enqueue_website_job(website_id: uuid.UUID, job_token: str) -> bool:
 async def enqueue_website_publish(
     website_id: uuid.UUID, approval_id: uuid.UUID | None = None
 ) -> bool:
+    if not get_settings().WEBSITE_PUBLISH_ENABLED:
+        log.warning("website_publish_disabled", website_id=str(website_id))
+        return False
     job_id = f"website-publish:{website_id}:{approval_id or 'owner'}"
     ok = await _enqueue(
         "publish_website_job",
@@ -105,6 +108,9 @@ async def enqueue_site_build(site_build_id: uuid.UUID, job_token: str) -> bool:
 async def enqueue_site_build_publish(
     site_build_id: uuid.UUID, approval_id: uuid.UUID | None = None
 ) -> bool:
+    if not get_settings().WEBSITE_PUBLISH_ENABLED:
+        log.warning("site_build_publish_disabled", site_build_id=str(site_build_id))
+        return False
     ok = await _enqueue(
         "publish_site_build_job",
         str(site_build_id),

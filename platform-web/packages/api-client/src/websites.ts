@@ -31,6 +31,7 @@ export interface WebsiteStatusResponse {
   last_attempt_at: string | null;
   last_error: string | null;
   updated_at: string;
+  publish_enabled: boolean;
 }
 
 // Generation kicks off real work before it answers, so it needs a wider ceiling

@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     # Website Agent service
     WEBSITE_AGENT_URL: str = "http://localhost:8002"
     WEBSITE_AGENT_API_KEY: str = ""
+    WEBSITE_PUBLISH_ENABLED: bool = False
 
     # Run Engine service
     RUN_ENGINE_URL: str = "http://localhost:8003"
