@@ -1,4 +1,5 @@
 import uuid
+from typing import cast
 
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
@@ -142,9 +143,9 @@ async def chat_socket(
 
             if get_ai in websocket.app.dependency_overrides:
                 ai_override = websocket.app.dependency_overrides[get_ai]
-                ai = ai_override() if callable(ai_override) else ai_override
+                ai = cast(AIService, ai_override() if callable(ai_override) else ai_override)
             else:
-                ai = getattr(websocket.app.state, "ai", None) or get_ai()
+                ai = cast(AIService, getattr(websocket.app.state, "ai", None) or get_ai())
             redis = getattr(websocket.app.state, "redis", None)
 
             await websocket.send_json(

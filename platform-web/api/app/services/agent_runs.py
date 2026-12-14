@@ -208,7 +208,10 @@ async def sync_run_projection(db: AsyncSession, run: Any) -> Any:
             except (TypeError, ValueError):
                 event_id = uuid.uuid4()
             event = by_id.get(event_id)
-            metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+            metadata_value = item.get("metadata")
+            metadata = metadata_value if isinstance(metadata_value, dict) else {}
+            event_name = metadata.get("task_type")
+            credits_used = metadata.get("credits_used")
             payload = {
                 "message": item.get("message"),
                 "task_id": item.get("task_id"),
@@ -226,9 +229,9 @@ async def sync_run_projection(db: AsyncSession, run: Any) -> Any:
                         agent_run_id=run.id,
                         seq=seq,
                         event_type=str(item.get("event_type") or "event")[:32],
-                        event_name=(metadata.get("task_type") or None),
+                        event_name=event_name if isinstance(event_name, str) else None,
                         payload=payload,
-                        credits_delta=int(metadata.get("credits_used") or 0),
+                        credits_delta=credits_used if isinstance(credits_used, int) else 0,
                     )
                 )
                 changed = True
