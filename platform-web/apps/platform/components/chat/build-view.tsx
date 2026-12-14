@@ -15,6 +15,7 @@ interface BuildViewProps {
   websiteError?: string | null
   websiteAttempts?: number
   websiteLastAttempt?: string | null
+  publishEnabled?: boolean
   isLaunching?: boolean
   isPublishing?: boolean
   onLaunch?: () => void
@@ -58,6 +59,7 @@ export function BuildView({
   websiteError,
   websiteAttempts = 0,
   websiteLastAttempt = null,
+  publishEnabled = false,
   isLaunching = false,
   isPublishing = false,
   onLaunch,
@@ -77,7 +79,7 @@ export function BuildView({
   const photoInputRef = useRef<HTMLInputElement>(null)
 
   const brandName = context.business_name || state?.business?.name || "Your Brand"
-  const liveSiteUrl = safeHttpUrl(deployedUrl)
+  const liveSiteUrl = publishEnabled ? safeHttpUrl(deployedUrl) : null
   const sitePreviewUrl = safeHttpUrl(previewUrl)
   // Keep the newest private preview in view when a prior live version exists,
   // so the user reviews the exact build they are about to publish.
@@ -160,7 +162,13 @@ export function BuildView({
           }`}
           aria-live="polite"
         >
-          {liveSiteUrl ? "Live" : sitePreviewUrl ? "Preview — not live yet" : websiteStatus ?? "Not built yet"}
+          {liveSiteUrl
+            ? "Live"
+            : sitePreviewUrl
+              ? publishEnabled
+                ? "Preview — not live yet"
+                : "Private preview"
+              : websiteStatus ?? "Not built yet"}
         </span>
         {frameUrl && (
           <button
@@ -193,7 +201,7 @@ export function BuildView({
               <span className="size-2.5 rounded-full bg-grey-200" />
             </div>
             <div className="flex-1 truncate rounded-md border border-grey-200 bg-white px-2.5 py-1 font-mono text-[11px] text-grey-600">
-              {liveSiteUrl || sitePreviewUrl || "No website preview yet"}
+            {liveSiteUrl || sitePreviewUrl || "No website preview yet"}
             </div>
           </div>
 
@@ -219,7 +227,9 @@ export function BuildView({
                 <h4 className="mt-3 text-base font-extrabold text-charcoal">{brandName}</h4>
                 <p className="mt-1 text-xs text-grey-600">
                   {isLaunching
-                    ? "Abija is generating and deploying your brand-matched pages…"
+                    ? publishEnabled
+                      ? "Abija is generating and deploying your brand-matched pages…"
+                      : "Abija is generating your private website preview…"
                     : websiteStatus || "Waiting for your brand brief to finish in chat."}
                 </p>
                 {websiteError && (
@@ -431,17 +441,18 @@ export function BuildView({
           <p className="text-xs font-bold text-charcoal">Latest website build</p>
           <p className="mt-1 text-[11px] text-grey-600">
             {state?.latest_site_build
-              ? `Version ${state.latest_site_build.version} · ${state.latest_site_build.build_status}${liveSiteUrl ? " · Live" : sitePreviewUrl ? " · Preview only — publish to go live" : ""}`
+              ? `Version ${state.latest_site_build.version} · ${(!publishEnabled && state.latest_site_build.build_status === "published") ? "Private preview" : state.latest_site_build.build_status}${liveSiteUrl ? " · Live" : sitePreviewUrl ? (publishEnabled ? " · Preview" : " · Private preview") : ""}`
               : "No website build is available yet."}
           </p>
           <p className="mt-1 text-[11px] text-grey-500">
-            Nothing here reaches visitors until it’s published — previews stay private.
+            {publishEnabled
+              ? "Nothing reaches visitors until you publish."
+              : "This website is a private preview and cannot be published in this version."}
           </p>
         </div>
       </div>
 
-      {/* Publish gate */}
-      <div className="shrink-0 border-t border-grey-200 bg-cream/40 px-4 py-4">
+      {publishEnabled ? <div className="shrink-0 border-t border-grey-200 bg-cream/40 px-4 py-4">
         <button
           type="button"
           disabled={
@@ -478,7 +489,19 @@ export function BuildView({
               ? "Preview is private. Publish to put it on your address."
               : "Crafted by Abija · You approve every step before going live"}
         </p>
-      </div>
+      </div> : <div className="shrink-0 border-t border-grey-200 bg-cream/40 px-4 py-4">
+        <button
+          type="button"
+          disabled={isLaunching || (!sitePreviewUrl && !websiteStatus?.toLowerCase().includes("fail"))}
+          onClick={onLaunch}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-orange px-4 text-sm font-bold text-white transition hover:bg-orange-hover disabled:bg-grey-200 disabled:text-grey-600"
+        >
+          {isLaunching ? "Preparing your preview…" : sitePreviewUrl ? "Build another preview" : "Create website preview"}
+        </button>
+        <p className="mt-2 text-center text-[11px] text-grey-500">
+          Private preview only · Nothing is published to a public address.
+        </p>
+      </div>}
     </div>
   )
 }

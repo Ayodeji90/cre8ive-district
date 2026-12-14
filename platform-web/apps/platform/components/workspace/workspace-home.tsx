@@ -24,6 +24,7 @@ interface WorkspaceHomeProps {
   status: WorkspaceHomeStatus
   websiteStatus: string | null
   deployedUrl: string | null
+  publishEnabled?: boolean
   previewUrl: string | null
   pendingApprovalCount: number
   activeRunCount: number
@@ -65,6 +66,7 @@ export function WorkspaceHome({
   status,
   websiteStatus,
   deployedUrl,
+  publishEnabled = false,
   previewUrl,
   pendingApprovalCount,
   activeRunCount,
@@ -114,7 +116,7 @@ export function WorkspaceHome({
     : pendingApprovalCount > 0
       ? {
           title: "Review what waits for your OK",
-          detail: `${pendingApprovalCount} item${pendingApprovalCount === 1 ? "" : "s"} need${pendingApprovalCount === 1 ? "s" : ""} your approval before anything goes live.`,
+          detail: `${pendingApprovalCount} item${pendingApprovalCount === 1 ? "" : "s"} need${pendingApprovalCount === 1 ? "s" : ""} your approval before the next step.`,
           action: "Review approvals",
           onClick: onOpenChat,
         }
@@ -133,8 +135,8 @@ export function WorkspaceHome({
               onClick: onOpenBuild,
             }
           : {
-              title: "Your website is live",
-              detail: "Open it, or head to Build to make changes — nothing updates for visitors until you publish.",
+              title: "Your website is ready",
+              detail: "Open it, or head to Build to review your website and make changes.",
               action: "Review website",
               onClick: onOpenBuild,
             }
@@ -427,7 +429,7 @@ export function WorkspaceHome({
                     title="Website"
                     detail={
                       siteBuild
-                        ? `Build v${siteBuild.version} · ${deployedUrl ? "Live" : previewUrl ? "Preview" : siteBuild.build_status}`
+                        ? `Build v${siteBuild.version} · ${deployedUrl && publishEnabled ? "Live" : previewUrl ? "Preview" : (!publishEnabled && siteBuild.build_status === "published") ? "Private preview" : siteBuild.build_status}`
                         : null
                     }
                     empty="No website build is available yet."

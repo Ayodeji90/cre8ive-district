@@ -151,6 +151,7 @@ async def test_payment_fulfillment_survives_queue_outage_and_does_not_double_gra
 async def test_preview_is_not_publication_and_requires_approval(
     session_factory, customer, monkeypatch
 ):
+    monkeypatch.setattr(website_gen.get_settings(), "WEBSITE_PUBLISH_ENABLED", True)
     business = await _business(session_factory, customer.id, plan="starter")
     async with session_factory() as db:
         project = Project(
@@ -255,7 +256,10 @@ async def test_preview_is_not_publication_and_requires_approval(
 
 
 @pytest.mark.asyncio
-async def test_published_site_build_retry_returns_saved_publication(session_factory, customer):
+async def test_published_site_build_retry_returns_saved_publication(
+    session_factory, customer, monkeypatch
+):
+    monkeypatch.setattr(website_gen.get_settings(), "WEBSITE_PUBLISH_ENABLED", True)
     business = await _business(session_factory, customer.id)
     async with session_factory() as db:
         project = Project(

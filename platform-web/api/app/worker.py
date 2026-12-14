@@ -194,6 +194,17 @@ async def generate_website_job(ctx: dict, website_id: str, job_token: str) -> st
 
 
 async def publish_website_job(ctx: dict, website_id: str, approval_id: str | None = None) -> str:
+    from app.config import get_settings
+
+    if not get_settings().WEBSITE_PUBLISH_ENABLED:
+        log.warning("website_publish_job_blocked", website_id=website_id)
+        async with async_session_factory() as db:
+            website = await db.get(Website, uuid.UUID(website_id))
+            if website is not None and website.status == "publishing":
+                website.status = "preview_ready"
+                website.last_error = "Publishing is disabled; preview remains private."
+                await db.commit()
+        return "disabled"
     async with async_session_factory() as db:
         website = await db.get(Website, uuid.UUID(website_id))
         if website is None:
@@ -302,6 +313,17 @@ async def build_site_build_job(ctx: dict, site_build_id: str, job_token: str) ->
 async def publish_site_build_job(
     ctx: dict, site_build_id: str, approval_id: str | None = None
 ) -> str:
+    from app.config import get_settings
+
+    if not get_settings().WEBSITE_PUBLISH_ENABLED:
+        log.warning("site_build_publish_job_blocked", site_build_id=site_build_id)
+        async with async_session_factory() as db:
+            build = await db.get(SiteBuild, uuid.UUID(site_build_id))
+            if build is not None and build.build_status == "publishing":
+                build.build_status = "preview_ready"
+                build.build_error = "Publishing is disabled; preview remains private."
+                await db.commit()
+        return "disabled"
     async with async_session_factory() as db:
         result = await publish_site_build(
             db,

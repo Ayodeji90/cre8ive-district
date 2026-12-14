@@ -26,16 +26,18 @@ class Settings(BaseSettings):
     VERCEL_SCOPE: str | None = None
     PRIMARY_DOMAIN_SUFFIX: str = "cre8ivedistrict.app"  # e.g., slug.cre8ivedistrict.app
     DEPLOY_STUB: bool = True  # True: return mock Vercel deployment URL
+    WEBSITE_PUBLISH_ENABLED: bool = False
 
     @model_validator(mode="after")
     def validate_production_guards(self) -> "Settings":
         if self.ENV == "production":
             if self.AI_STUB:
                 raise ValueError("AI_STUB must be False in production.")
-            if self.DEPLOY_STUB:
-                raise ValueError("DEPLOY_STUB must be False in production.")
-            if not self.VERCEL_TOKEN:
-                raise ValueError("VERCEL_TOKEN is required in production.")
+            if self.WEBSITE_PUBLISH_ENABLED:
+                if self.DEPLOY_STUB:
+                    raise ValueError("DEPLOY_STUB must be False when publishing is enabled.")
+                if not self.VERCEL_TOKEN:
+                    raise ValueError("VERCEL_TOKEN is required when publishing is enabled.")
             if self.USE_IN_MEMORY_REPO:
                 raise ValueError(
                     "USE_IN_MEMORY_REPO must be False in production (PostgreSQL required)."

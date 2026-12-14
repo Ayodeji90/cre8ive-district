@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from website_agent.api.app import app
+from website_agent.api.app import app, settings
 
 
 @pytest.mark.asyncio
@@ -17,7 +17,8 @@ async def test_api_health():
 
 
 @pytest.mark.asyncio
-async def test_api_generate_and_deploy_website():
+async def test_api_generate_and_deploy_website(monkeypatch):
+    monkeypatch.setattr(settings, "WEBSITE_PUBLISH_ENABLED", True)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -60,3 +61,18 @@ async def test_api_generate_and_deploy_website():
         assert deploy_data["site_id"] == site_id
         assert deploy_data["ready_state"] == "READY"
         assert "zaria-botanicals.cre8ivedistrict.app" in deploy_data["live_url"]
+
+
+@pytest.mark.asyncio
+async def test_api_deploy_refuses_when_publishing_is_disabled(monkeypatch):
+    monkeypatch.setattr(settings, "WEBSITE_PUBLISH_ENABLED", False)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/v1/websites/deploy",
+            json={"site_id": "123e4567-e89b-12d3-a456-426614174000"},
+        )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Website publishing is disabled."
