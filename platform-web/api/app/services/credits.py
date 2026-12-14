@@ -34,9 +34,7 @@ async def get_credit_balance(db: AsyncSession, business_id: uuid.UUID) -> int:
 
 
 async def _locked_business(db: AsyncSession, business_id: uuid.UUID) -> Business:
-    business = await db.scalar(
-        select(Business).where(Business.id == business_id).with_for_update()
-    )
+    business = await db.scalar(select(Business).where(Business.id == business_id).with_for_update())
     if business is None:
         raise BusinessNotFound(f"Business not found: {business_id}")
     return business

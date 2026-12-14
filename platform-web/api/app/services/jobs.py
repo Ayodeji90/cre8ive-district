@@ -56,9 +56,7 @@ async def enqueue_market_research(research_run_id: uuid.UUID) -> bool:
 
 
 async def enqueue_asset_render(brand_id: uuid.UUID) -> bool:
-    ok = await _enqueue(
-        "render_assets_job", str(brand_id), job_id=f"asset-render:{brand_id}"
-    )
+    ok = await _enqueue("render_assets_job", str(brand_id), job_id=f"asset-render:{brand_id}")
     if not ok:
         log.warning("asset_render_enqueue_failed", brand_id=str(brand_id))
     return ok

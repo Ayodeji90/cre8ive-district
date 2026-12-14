@@ -451,9 +451,7 @@ async def start_run(
         user_id=user.id,
         goal=payload.goal,
         credits_budget=int(
-            (engine_run.get("budget") or {}).get("total")
-            or engine_run.get("credits_budget")
-            or 0
+            (engine_run.get("budget") or {}).get("total") or engine_run.get("credits_budget") or 0
         ),
         credits_used=int((engine_run.get("budget") or {}).get("used") or 0),
         max_iterations=payload.max_iterations,

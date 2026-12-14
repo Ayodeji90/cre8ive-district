@@ -58,7 +58,9 @@ def _conversation_facts(message_history: list[dict]) -> dict[str, str | None]:
             if answer.get("role") not in ("user", "customer"):
                 continue
             candidate = str(answer.get("content") or "").strip()
-            if candidate and not re.search(r"\b(i just told you|already told you|i don't know)\b", candidate, re.IGNORECASE):
+            if candidate and not re.search(
+                r"\b(i just told you|already told you|i don't know)\b", candidate, re.IGNORECASE
+            ):
                 location = candidate[:120]
                 break
 
@@ -73,7 +75,10 @@ def _conversation_facts(message_history: list[dict]) -> dict[str, str | None]:
         if message.get("role") != "assistant" or index + 1 >= len(message_history):
             continue
         question = str(message.get("content") or "").casefold()
-        if not any(term in question for term in ("ideal customer", "who do you want", "who will this business serve")):
+        if not any(
+            term in question
+            for term in ("ideal customer", "who do you want", "who will this business serve")
+        ):
             continue
         answer = message_history[index + 1]
         if answer.get("role") not in ("user", "customer"):
@@ -86,7 +91,9 @@ def _conversation_facts(message_history: list[dict]) -> dict[str, str | None]:
             maxsplit=1,
             flags=re.IGNORECASE,
         )[0].strip(" ,.;")
-        if text and not re.search(r"\b(i just told you|already told you|where i operate)\b", text, re.IGNORECASE):
+        if text and not re.search(
+            r"\b(i just told you|already told you|where i operate)\b", text, re.IGNORECASE
+        ):
             audience = text[:500]
             break
 
@@ -106,7 +113,11 @@ def _conversation_facts(message_history: list[dict]) -> dict[str, str | None]:
             text
             for text in user_messages
             if not _GENERIC_START_PATTERN.fullmatch(text)
-            and not re.search(r"\b(ideal customer|campus students|university students|college students|i just told you)\b", text, re.IGNORECASE)
+            and not re.search(
+                r"\b(ideal customer|campus students|university students|college students|i just told you)\b",
+                text,
+                re.IGNORECASE,
+            )
         ),
         None,
     )
@@ -131,29 +142,57 @@ class StubAIService:
         return BusinessConceptDraft(
             title="Local business concept",
             one_line_summary=idea,
-            customer_problem=str(context.get("customer_problem") or f"Customer need hypothesis to validate: {idea}"),
-            target_customer=str(context.get("target_customer") or "To be confirmed through founder input and local interviews."),
+            customer_problem=str(
+                context.get("customer_problem") or f"Customer need hypothesis to validate: {idea}"
+            ),
+            target_customer=str(
+                context.get("target_customer")
+                or "To be confirmed through founder input and local interviews."
+            ),
             location=location,
             proposed_offer=idea,
-            value_proposition=str(context.get("value_proposition") or "A provisional value proposition to validate with target customers."),
-            delivery_model=str(context.get("delivery_model") or "Choose and test a practical way to reach and serve the first customers."),
+            value_proposition=str(
+                context.get("value_proposition")
+                or "A provisional value proposition to validate with target customers."
+            ),
+            delivery_model=str(
+                context.get("delivery_model")
+                or "Choose and test a practical way to reach and serve the first customers."
+            ),
             revenue_model_hypothesis="Test pricing with prospective customers and compare verified local alternatives.",
-            pricing_hypothesis=str(context.get("pricing_hypothesis") or "Pricing is unvalidated; compare local alternatives and test willingness to pay."),
+            pricing_hypothesis=str(
+                context.get("pricing_hypothesis")
+                or "Pricing is unvalidated; compare local alternatives and test willingness to pay."
+            ),
             operating_requirements=[
                 str(item) for item in (context.get("operating_requirements") or [])[:20]
             ],
-            customer_acquisition_strategy=[str(context.get("customer_acquisition"))] if context.get("customer_acquisition") else ["Interview prospective customers and run a small pilot."],
+            customer_acquisition_strategy=[str(context.get("customer_acquisition"))]
+            if context.get("customer_acquisition")
+            else ["Interview prospective customers and run a small pilot."],
             competitors_and_alternatives=[
-                {"name": item.get("title", "Local alternative"), "url": item.get("url"), "evidence": item.get("snippet", "")}
+                {
+                    "name": item.get("title", "Local alternative"),
+                    "url": item.get("url"),
+                    "evidence": item.get("snippet", ""),
+                }
                 for item in sources[:6]
             ],
             demand_signals=[
                 {"summary": item.get("snippet", ""), "source_url": item.get("url")}
                 for item in sources[:6]
             ],
-            differentiation_hypotheses=["Validate a focused local customer segment before scaling the offer."],
-            risks_and_unknowns=["Search results may miss offline providers and do not measure willingness to pay."],
-            validation_plan=["Interview 5–10 target customers.", "Compare prices and offers with cited alternatives.", "Run a small pilot and track paid conversions."],
+            differentiation_hypotheses=[
+                "Validate a focused local customer segment before scaling the offer."
+            ],
+            risks_and_unknowns=[
+                "Search results may miss offline providers and do not measure willingness to pay."
+            ],
+            validation_plan=[
+                "Interview 5–10 target customers.",
+                "Compare prices and offers with cited alternatives.",
+                "Run a small pilot and track paid conversions.",
+            ],
             assumptions=[
                 {
                     "statement": str(item),
@@ -188,7 +227,9 @@ class StubAIService:
         facts = _conversation_facts([*message_history, {"role": "user", "content": new_message}])
         audience = conversation_context.get("target_audience") or facts.get("target_audience")
         location = conversation_context.get("location") or facts.get("location")
-        setting = conversation_context.get("operating_environment") or facts.get("operating_environment")
+        setting = conversation_context.get("operating_environment") or facts.get(
+            "operating_environment"
+        )
         if stage in ("concept_discovery", "business_description", "target_audience", "greeting"):
             if not audience:
                 yield "What kind of customer do you want this business to serve?"
@@ -224,10 +265,16 @@ class StubAIService:
     async def extract_context(self, message_history: list[dict]) -> dict:
         facts = _conversation_facts(message_history)
         turns = sum(message.get("role") in ("user", "customer") for message in message_history)
-        concept_ready = bool(facts["description"] and facts["target_audience"] and facts["location"])
+        concept_ready = bool(
+            facts["description"] and facts["target_audience"] and facts["location"]
+        )
         return {
             **facts,
-            "conversation_stage": "researching" if concept_ready else "concept_discovery" if turns else "greeting",
+            "conversation_stage": "researching"
+            if concept_ready
+            else "concept_discovery"
+            if turns
+            else "greeting",
             "ready_to_generate": False,
         }
 

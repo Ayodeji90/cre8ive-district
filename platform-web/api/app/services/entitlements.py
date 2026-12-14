@@ -37,9 +37,7 @@ def order_entitlements(order: Order) -> set[str]:
     return set(PLAN_ENTITLEMENTS.get(order.plan, []))
 
 
-async def paid_order_entitlements(
-    db: AsyncSession, business_id: uuid.UUID
-) -> set[str]:
+async def paid_order_entitlements(db: AsyncSession, business_id: uuid.UUID) -> set[str]:
     result = await db.execute(
         select(Order).where(
             Order.business_id == business_id,
@@ -59,9 +57,7 @@ async def effective_entitlements(db: AsyncSession, business: Business) -> set[st
     return entitlements
 
 
-async def has_entitlement(
-    db: AsyncSession, business: Business, kind: str
-) -> bool:
+async def has_entitlement(db: AsyncSession, business: Business, kind: str) -> bool:
     entitlements = await effective_entitlements(db, business)
     if kind in entitlements:
         return True
@@ -70,9 +66,7 @@ async def has_entitlement(
     return False
 
 
-async def require_entitlement(
-    db: AsyncSession, business: Business, kind: str
-) -> None:
+async def require_entitlement(db: AsyncSession, business: Business, kind: str) -> None:
     if not await has_entitlement(db, business, kind):
         raise EntitlementError(
             f"This workspace is not entitled to {kind.replace('_', ' ')}. "

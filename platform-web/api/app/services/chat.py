@@ -53,9 +53,7 @@ def _is_creation_confirmation(value: Any) -> bool:
     )
 
 
-def _merge_business_discovery(
-    previous: Any, incoming: Any
-) -> dict[str, Any] | None:
+def _merge_business_discovery(previous: Any, incoming: Any) -> dict[str, Any] | None:
     """Merge LLM-extracted discovery facts without dropping older known fields."""
     if not isinstance(incoming, dict):
         return previous if isinstance(previous, dict) else None
@@ -156,9 +154,7 @@ def _apply_discovery_to_business(business: Business, discovery: dict[str, Any]) 
             f"Reason: {fact['rationale']}"
         )
         for fact in discovery.get("fields", [])
-        if isinstance(fact, dict)
-        and fact.get("status") == "recommended"
-        and fact.get("value")
+        if isinstance(fact, dict) and fact.get("status") == "recommended" and fact.get("value")
     ]
     if preferences.get("business_assumptions") != recommendations:
         preferences["business_assumptions"] = recommendations
@@ -471,9 +467,7 @@ async def _apply_intake_analysis(
         return
     try:
         structured_name = (
-            business.name
-            if not _is_placeholder_business_name(business.name)
-            else None
+            business.name if not _is_placeholder_business_name(business.name) else None
         )
         analysis = await analyze(
             business_id=str(business.id),
@@ -590,7 +584,11 @@ async def process_message(
 
         # A clear creation request approves an existing draft concept. Never
         # treat the same words as approval before research produced a draft.
-        if latest_concept is not None and latest_concept.status == "draft" and _is_creation_confirmation(content):
+        if (
+            latest_concept is not None
+            and latest_concept.status == "draft"
+            and _is_creation_confirmation(content)
+        ):
             business = await db.get(Business, conversation.business_id)
             if business is not None and conversation.user_id is not None:
                 try:
@@ -665,7 +663,9 @@ async def process_message(
         if conversation.business_id:
             business = await db.get(Business, conversation.business_id)
             if business is not None:
-                updated = bool(discovery is not None and _apply_discovery_to_business(business, discovery))
+                updated = bool(
+                    discovery is not None and _apply_discovery_to_business(business, discovery)
+                )
                 if extracted.get("business_name") and not _is_placeholder_business_name(
                     extracted["business_name"]
                 ):
@@ -779,12 +779,18 @@ async def process_message(
             )
             idea = str(values.get("core_offering") or business.description or "")
             location = str(values.get("market_or_geography") or business.location or "")
-            if isinstance(discovery, dict) and discovery.get("research_ready") and not missing_discovery:
+            if (
+                isinstance(discovery, dict)
+                and discovery.get("research_ready")
+                and not missing_discovery
+            ):
                 context["ready_to_generate"] = False
                 context.pop("business_discovery_missing", None)
                 latest_concept = await db.scalar(
                     select(BusinessConcept)
-                    .join(MarketResearchRun, BusinessConcept.research_run_id == MarketResearchRun.id)
+                    .join(
+                        MarketResearchRun, BusinessConcept.research_run_id == MarketResearchRun.id
+                    )
                     .where(BusinessConcept.business_id == business.id)
                     .where(MarketResearchRun.conversation_id == conversation.id)
                     .order_by(BusinessConcept.version.desc())

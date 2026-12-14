@@ -106,9 +106,7 @@ class WebsiteStatusResponse(BaseModel):
     updated_at: datetime
 
 
-async def _queue_preview(
-    db: AsyncSession, business_id: uuid.UUID, user: User
-) -> dict[str, Any]:
+async def _queue_preview(db: AsyncSession, business_id: uuid.UUID, user: User) -> dict[str, Any]:
     await assert_business_owner(db, business_id, user)
     try:
         return await website_gen.queue_website_generation(db, business_id)

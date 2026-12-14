@@ -80,7 +80,9 @@ async def queue_website_generation(
     if approved_concept is None:
         raise WebsiteGenerationError("Approve a business concept before generating a website.")
     if usable_brand is None or not (usable_brand.validation or {}).get("passed"):
-        raise WebsiteGenerationError("A validated brand kit is required before generating a website.")
+        raise WebsiteGenerationError(
+            "A validated brand kit is required before generating a website."
+        )
 
     if require_entitlement:
         try:
@@ -299,12 +301,16 @@ async def generate_preview_for_business(
             raise WebsiteGenerationError("Website job no longer exists")
     else:
         website = (
-            await db.execute(
-                select(Website)
-                .where(Website.business_id == business_id)
-                .order_by(Website.created_at.desc())
+            (
+                await db.execute(
+                    select(Website)
+                    .where(Website.business_id == business_id)
+                    .order_by(Website.created_at.desc())
+                )
             )
-        ).scalars().first()
+            .scalars()
+            .first()
+        )
     if expected_job_token is not None and (
         website is None or website.job_token != expected_job_token
     ):
@@ -381,12 +387,16 @@ async def publish_website_for_business(
     website = await db.get(Website, website_id) if website_id else None
     if website is None:
         website = (
-            await db.execute(
-                select(Website)
-                .where(Website.business_id == business_id)
-                .order_by(Website.created_at.desc())
+            (
+                await db.execute(
+                    select(Website)
+                    .where(Website.business_id == business_id)
+                    .order_by(Website.created_at.desc())
+                )
             )
-        ).scalars().first()
+            .scalars()
+            .first()
+        )
     if website is None or website.business_id != business_id:
         raise WebsiteGenerationError("No website draft exists for this business.")
     if website.status == "deployed" and website.deployment_url:
@@ -422,8 +432,10 @@ async def publish_website_for_business(
     if approved_id is None:
         raise WebsiteGenerationError("Website publication requires an approved review.")
     approval = await db.get(ApprovalItem, approved_id)
-    if approval is None or approval.status != "approved" or (
-        approval.decision not in (None, "approved")
+    if (
+        approval is None
+        or approval.status != "approved"
+        or (approval.decision not in (None, "approved"))
     ):
         raise WebsiteGenerationError("Website publication requires an approved review.")
     if website.approval_id is not None and approved_id != website.approval_id:
@@ -480,9 +492,7 @@ async def publish_website_for_business(
                 "deployment_id": deployment.get("deployment_id"),
                 "published_at": website.published_at.isoformat(),
             }
-            approval.idempotency_key = approval.idempotency_key or (
-                f"publish:website:{website.id}"
-            )
+            approval.idempotency_key = approval.idempotency_key or (f"publish:website:{website.id}")
 
     await db.commit()
     await db.refresh(website)
@@ -512,12 +522,16 @@ async def request_publication(
         raise WebsiteGenerationError(str(exc)) from exc
 
     website = (
-        await db.execute(
-            select(Website)
-            .where(Website.business_id == business_id)
-            .order_by(Website.created_at.desc())
+        (
+            await db.execute(
+                select(Website)
+                .where(Website.business_id == business_id)
+                .order_by(Website.created_at.desc())
+            )
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
     if website is None:
         raise WebsiteGenerationError("No website draft exists for this business.")
     if website.status == "deployed":
@@ -538,7 +552,11 @@ async def request_publication(
         item = await db.get(ApprovalItem, approval_id)
         if item is not None and item.decision is None:
             item = await decide_approval(
-                db, item, reviewer_id=user_id, decision="approved", reviewer_note="Owner publish request"
+                db,
+                item,
+                reviewer_id=user_id,
+                decision="approved",
+                reviewer_note="Owner publish request",
             )
             if item.execution_status == "failed":
                 website.status = "preview_ready"
@@ -585,9 +603,7 @@ async def _ensure_publish_approval(
     if project is None:
         return None
     key = f"publish:website:{website.id}:{website.site_id}"
-    existing = await db.scalar(
-        select(ApprovalItem).where(ApprovalItem.idempotency_key == key)
-    )
+    existing = await db.scalar(select(ApprovalItem).where(ApprovalItem.idempotency_key == key))
     if existing is not None:
         return existing.id
     item = ApprovalItem(

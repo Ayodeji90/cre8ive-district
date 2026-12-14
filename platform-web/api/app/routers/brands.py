@@ -9,6 +9,7 @@ from app.db import get_db
 from app.models import Brand, Business, BusinessConcept, User
 from app.ownership import assert_business_owner
 from app.schemas.brand import BrandGenerateRequest, BrandResponse
+from app.services import entitlements as entitlements_service
 from app.services.brand_gen import BrandGenerationError, create_brand_job
 from app.services.jobs import enqueue_brand_generation
 
@@ -27,6 +28,13 @@ async def generate(
     the same job/version instead of creating a duplicate brand.
     """
     await assert_business_owner(db, payload.business_id, user)
+    business = await db.get(Business, payload.business_id)
+    if business is not None:
+        try:
+            await entitlements_service.require_entitlement(db, business, entitlements_service.BRAND)
+        except entitlements_service.EntitlementError as exc:
+            raise HTTPException(status_code=402, detail=str(exc)) from exc
+
     approved_concept = await db.scalar(
         select(BusinessConcept.id).where(
             BusinessConcept.business_id == payload.business_id,

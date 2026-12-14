@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -35,6 +35,9 @@ class MarketResearchRun(UUIDMixin, TimestampMixin, Base):
 
 class BusinessConcept(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "business_concepts"
+    __table_args__ = (
+        UniqueConstraint("business_id", "version", name="uq_business_concepts_business_id_version"),
+    )
 
     business_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True
@@ -45,5 +48,7 @@ class BusinessConcept(UUIDMixin, TimestampMixin, Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="draft", nullable=False, index=True)
     concept: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
-    approved_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"))
+    approved_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL")
+    )
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

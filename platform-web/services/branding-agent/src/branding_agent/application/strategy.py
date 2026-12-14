@@ -107,9 +107,7 @@ def validate_strategy(
             *brief.differentiators,
             *brief.must_avoid,
         ]
-        if fact is not None
-        and fact.source != BriefSource.INFERRED
-        and fact.value.strip()
+        if fact is not None and fact.source != BriefSource.INFERRED and fact.value.strip()
     ]
     claim_patterns = (
         r"\b\d[\d,.]*(?:%| customers?| clients?| locations?| years?| awards?| certifications?)\b",
@@ -122,8 +120,7 @@ def validate_strategy(
             for claim_match in re.finditer(pattern, text, re.I):
                 claim = claim_match.group(0).strip().casefold()
                 if not any(
-                    claim in confirmed_fact
-                    or confirmed_fact in claim
+                    claim in confirmed_fact or confirmed_fact in claim
                     for confirmed_fact in confirmed_facts
                 ):
                     unsupported = True

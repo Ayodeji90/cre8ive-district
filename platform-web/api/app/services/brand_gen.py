@@ -56,9 +56,7 @@ async def create_brand_job(
 
     if require_entitlement:
         try:
-            await entitlements_service.require_entitlement(
-                db, business, entitlements_service.BRAND
-            )
+            await entitlements_service.require_entitlement(db, business, entitlements_service.BRAND)
         except entitlements_service.EntitlementError as exc:
             raise BrandGenerationError(str(exc)) from exc
 
@@ -135,9 +133,7 @@ async def generate_brand(
 
     try:
         strategy = await _generate_strategy(ai, business, description, industry, preferences)
-        logo_urls = await ai.generate_logos(
-            strategy, industry, preferences.get("style_keywords")
-        )
+        logo_urls = await ai.generate_logos(strategy, industry, preferences.get("style_keywords"))
         palette = await ai.derive_palette(strategy, industry)
         fonts = await ai.select_fonts(strategy)
         copy = await ai.generate_copy(strategy)
@@ -160,19 +156,13 @@ async def generate_brand(
         }
         for index, url in enumerate(logo_urls, start=1)
     ]
-    brand.selected_logo_asset_id = (
-        brand.logo_urls[0]["asset_id"] if brand.logo_urls else None
-    )
+    brand.selected_logo_asset_id = brand.logo_urls[0]["asset_id"] if brand.logo_urls else None
     brand.colors = palette.model_dump()
     brand.fonts = fonts.model_dump()
     brand.copy = copy.model_dump()
     brand.validation = validation.model_dump()
     intake = (preferences or {}).get("intake")
-    normalized_brief = (
-        intake.get("normalized_brief")
-        if isinstance(intake, dict)
-        else None
-    )
+    normalized_brief = intake.get("normalized_brief") if isinstance(intake, dict) else None
     brand.normalized_brief = normalized_brief or {}
     brand.brand_package = {
         "schema_version": "1.0.0",
@@ -202,7 +192,9 @@ async def generate_brand(
     if validation.passed:
         review = await db.scalar(select(Review).where(Review.brand_id == brand.id))
         if review is None:
-            review = Review(brand_id=brand.id, order_id=order_id or brand.order_id, status="pending")
+            review = Review(
+                brand_id=brand.id, order_id=order_id or brand.order_id, status="pending"
+            )
             db.add(review)
         else:
             review.status = "pending"
@@ -311,9 +303,7 @@ async def _generate_strategy(
     return await ai.generate_strategy(description, industry, preferences)
 
 
-async def _sync_brand_kit(
-    db: AsyncSession, brand: Brand, validation: ValidationResult
-) -> None:
+async def _sync_brand_kit(db: AsyncSession, brand: Brand, validation: ValidationResult) -> None:
     """Keep the Project BrandKit projection consistent with the Brand row."""
     project = await db.scalar(select(Project).where(Project.business_id == brand.business_id))
     if project is None:

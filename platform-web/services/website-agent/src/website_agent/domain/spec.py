@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import enum
+import re
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
-
-import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -58,8 +57,17 @@ class BrandInput(BaseModel):
 
     @field_validator("palette")
     @classmethod
-    def validate_palette(cls, value: "BrandPalette") -> "BrandPalette":
-        for name in ("primary", "secondary", "accent", "neutral_900", "neutral_700", "neutral_100", "bg", "surface"):
+    def validate_palette(cls, value: BrandPalette) -> BrandPalette:
+        for name in (
+            "primary",
+            "secondary",
+            "accent",
+            "neutral_900",
+            "neutral_700",
+            "neutral_100",
+            "bg",
+            "surface",
+        ):
             if not re.fullmatch(r"#[0-9A-Fa-f]{6}", getattr(value, name)):
                 raise ValueError(f"Palette {name} must use #RRGGBB")
         return value

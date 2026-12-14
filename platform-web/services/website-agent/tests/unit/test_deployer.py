@@ -46,9 +46,7 @@ async def test_custom_domain_is_used_for_deployment_url():
 
 @pytest.mark.asyncio
 async def test_live_deployer_finds_existing_deployment_by_idempotency_key():
-    deployer = LiveVercelDeployer(
-        Settings(_env_file=None, VERCEL_TOKEN="test-token")
-    )
+    deployer = LiveVercelDeployer(Settings(_env_file=None, VERCEL_TOKEN="test-token"))
     existing = {"id": "dpl_existing", "meta": {"idempotencyKey": "publish:site:1"}}
 
     class FakeResponse:
@@ -65,8 +63,6 @@ async def test_live_deployer_finds_existing_deployment_by_idempotency_key():
             assert params["limit"] == 100
             return FakeResponse()
 
-    result = await deployer._find_deployment(
-        FakeClient(), "prj_test", "publish:site:1"
-    )
+    result = await deployer._find_deployment(FakeClient(), "prj_test", "publish:site:1")
 
     assert result == existing

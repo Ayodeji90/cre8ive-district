@@ -3,8 +3,8 @@
 import re
 
 from branding_agent.domain.ai_models import (
-    BrandStrategy,
     BrandCopy,
+    BrandStrategy,
     ColorPalette,
     FontPair,
     PaletteResult,

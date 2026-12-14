@@ -59,6 +59,4 @@ def test_svg_sanitizer_removes_unapproved_attributes_and_elements():
 def test_svg_sanitizer_rejects_active_elements():
     assembler = LayoutAssembler()
     with pytest.raises(ValueError, match="Unsupported SVG element"):
-        assembler._sanitize_svg(
-            '<svg viewBox="0 0 10 10"><script>alert(1)</script></svg>'
-        )
+        assembler._sanitize_svg('<svg viewBox="0 0 10 10"><script>alert(1)</script></svg>')

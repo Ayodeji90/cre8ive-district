@@ -121,12 +121,12 @@ async def ready() -> dict[str, Any]:
 
             async with site_repo._session_factory() as session:
                 await session.execute(text("SELECT 1"))
-        except Exception:
+        except Exception as exc:
             db_ready = False
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Database is unavailable",
-            )
+            ) from exc
     ai_ready = bool(settings.AI_STUB or (copy_client is not None))
     deploy_ready = bool(settings.DEPLOY_STUB or settings.VERCEL_TOKEN)
     return {
@@ -337,7 +337,9 @@ async def preview_asset(site_id: UUID, asset_path: str) -> Response:
         ".jpeg": "image/jpeg",
         ".webp": "image/webp",
     }.get("." + normalized.rsplit(".", 1)[-1].lower(), "application/octet-stream")
-    return Response(content=content, media_type=media_type, headers={"X-Content-Type-Options": "nosniff"})
+    return Response(
+        content=content, media_type=media_type, headers={"X-Content-Type-Options": "nosniff"}
+    )
 
 
 @app.get(

@@ -262,7 +262,11 @@ class IntakeAnalysisResponse(BaseModel):
             if self.follow_up_questions != question_text:
                 raise ValueError("follow_up_questions must match clarification question text")
         if self.status == IntakeStatus.READY:
-            if self.missing_critical_info or self.follow_up_questions or self.clarification_questions:
+            if (
+                self.missing_critical_info
+                or self.follow_up_questions
+                or self.clarification_questions
+            ):
                 raise ValueError("Ready intake cannot contain missing fields or required questions")
             if self.normalized_brief.core_offering is None:
                 raise ValueError("Ready intake requires a core offering")

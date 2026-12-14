@@ -271,9 +271,7 @@ async def apply_refund(
     return order
 
 
-async def _resolve_order(
-    db: AsyncSession, reference: str, *, lock: bool = False
-) -> Order | None:
+async def _resolve_order(db: AsyncSession, reference: str, *, lock: bool = False) -> Order | None:
     order_id = _as_uuid(reference)
     order = await db.get(Order, order_id, with_for_update=lock) if order_id else None
     if order is None:

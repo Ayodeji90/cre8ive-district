@@ -4,7 +4,6 @@ from urllib.parse import urlparse
 
 import httpx
 
-
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
 
@@ -32,10 +31,10 @@ def validate_https_url(url: str) -> None:
             raise ValueError("Private or link-local image hosts are not allowed")
 
 
-async def download_bounded(url: str, timeout: float = 60.0) -> tuple[bytes, str]:
+async def download_bounded(url: str, timeout_seconds: float = 60.0) -> tuple[bytes, str]:
     validate_https_url(url)
     async with httpx.AsyncClient(
-        timeout=httpx.Timeout(timeout, connect=10.0),
+        timeout=httpx.Timeout(timeout_seconds, connect=10.0),
         follow_redirects=False,
     ) as client:
         response = await client.get(url)

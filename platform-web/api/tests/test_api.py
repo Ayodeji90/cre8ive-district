@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.deps import get_app_settings, get_paystack, get_storage
 from app.main import app
-from app.models import Brand, Business, Conversation, Order, Review, User
+from app.models import Brand, Business, BusinessConcept, Conversation, Order, Review, User
 from app.services.paystack import verify_webhook_signature
 from tests.conftest import auth_headers
 
@@ -408,6 +408,15 @@ async def test_brand_generation_requires_paid_order(client, customer, session_fa
                 status="paid",
             )
         )
+        db.add(
+            BusinessConcept(
+                business_id=uuid.UUID(business["id"]),
+                version=1,
+                status="approved",
+                concept={"summary": "Affordable campus footwear"},
+                approved_by=customer.id,
+            )
+        )
         await db.commit()
 
     created = await client.post(
@@ -434,9 +443,7 @@ async def test_brand_generation_requires_paid_order(client, customer, session_fa
     from tests.conftest import FakeAIService
 
     async with session_factory() as db:
-        brand = await generate_brand(
-            db, FakeAIService(), uuid.UUID(business["id"]), order_id=None
-        )
+        brand = await generate_brand(db, FakeAIService(), uuid.UUID(business["id"]), order_id=None)
         assert brand.status == "ready_for_review"
         assert brand.validation["passed"] is True
         assert brand.id == brand_id

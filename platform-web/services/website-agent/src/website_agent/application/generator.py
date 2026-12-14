@@ -62,9 +62,7 @@ class NvidiaNimWebsiteCopyClient:
                 except httpx.HTTPStatusError as exc:
                     status_code = exc.response.status_code
                     if status_code not in retryable_statuses and status_code < 500:
-                        raise WebsiteCopyGenerationError(
-                            "Website copy generation failed."
-                        ) from exc
+                        raise WebsiteCopyGenerationError("Website copy generation failed.") from exc
                     last_error = exc
                     logger.warning(
                         "website_copy_model_unavailable",
@@ -79,9 +77,7 @@ class NvidiaNimWebsiteCopyClient:
                 except WebsiteCopyGenerationError:
                     raise
                 except (KeyError, IndexError, TypeError, ValueError) as exc:
-                    raise WebsiteCopyGenerationError(
-                        "Website copy generation failed."
-                    ) from exc
+                    raise WebsiteCopyGenerationError("Website copy generation failed.") from exc
 
         raise WebsiteCopyGenerationError(
             "All configured NVIDIA NIM models failed for website copy generation."
@@ -116,7 +112,9 @@ def validate_custom_domain(domain: str | None) -> str | None:
         or parsed.query
         or parsed.fragment
         or len(value) > 253
-        or not re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", value)
+        or not re.fullmatch(
+            r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", value
+        )
     ):
         raise WebsiteCopyGenerationError("Invalid custom domain.")
     return value

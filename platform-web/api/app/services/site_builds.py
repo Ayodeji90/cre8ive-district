@@ -111,9 +111,7 @@ def _kit_payload(kit: BrandKit | None, business: Business) -> tuple[dict[str, An
             "heading_font": (heading or {}).get("family", "Plus Jakarta Sans")
             if isinstance(heading, dict)
             else "Plus Jakarta Sans",
-            "body_font": (body or {}).get("family", "Inter")
-            if isinstance(body, dict)
-            else "Inter",
+            "body_font": (body or {}).get("family", "Inter") if isinstance(body, dict) else "Inter",
         },
     }
     return brand, typography
@@ -189,9 +187,7 @@ async def build_site_build(
 
     build.sandbox_id = str(data.get("site_id")) if data.get("site_id") else None
     build.preview_url = (
-        f"/api/websites/preview/{build.sandbox_id}/index"
-        if build.sandbox_id
-        else None
+        f"/api/websites/preview/{build.sandbox_id}/index" if build.sandbox_id else None
     )
     build.pages = [{"slug": page} for page in data.get("pages", [])]
     build.lighthouse = data.get("quality")
@@ -282,8 +278,10 @@ async def publish_site_build(
     if approved_id is None:
         raise SiteBuildError("Website publication requires an approved review")
     approval = await db.get(ApprovalItem, approved_id)
-    if approval is None or approval.status != "approved" or (
-        approval.decision not in (None, "approved")
+    if (
+        approval is None
+        or approval.status != "approved"
+        or (approval.decision not in (None, "approved"))
     ):
         raise SiteBuildError("Website publication requires an approved review")
     if build.approval_id is not None and approved_id != build.approval_id:
@@ -386,8 +384,7 @@ async def reconcile_site_builds(
                             & (SiteBuild.updated_at <= queued_before)
                         )
                         | (
-                            (SiteBuild.build_status == "building")
-                            & (SiteBuild.updated_at <= stale)
+                            (SiteBuild.build_status == "building") & (SiteBuild.updated_at <= stale)
                         ),
                     )
                     .order_by(SiteBuild.updated_at.asc())
@@ -426,9 +423,7 @@ async def _ensure_publish_approval(
     business: Business,
 ) -> ApprovalItem | None:
     key = f"publish:site-build:{build.id}:{build.sandbox_id}"
-    existing = await db.scalar(
-        select(ApprovalItem).where(ApprovalItem.idempotency_key == key)
-    )
+    existing = await db.scalar(select(ApprovalItem).where(ApprovalItem.idempotency_key == key))
     if existing is not None:
         return existing
     item = ApprovalItem(

@@ -103,7 +103,10 @@ app.add_middleware(
 @app.middleware("http")
 async def rate_limit(request: Request, call_next):
     path = request.url.path
-    if path.startswith(("/health", "/docs", "/redoc", "/openapi")) or path == "/api/webhooks/paystack":
+    if (
+        path.startswith(("/health", "/docs", "/redoc", "/openapi"))
+        or path == "/api/webhooks/paystack"
+    ):
         return await call_next(request)
 
     auth = request.headers.get("authorization", "")
@@ -116,10 +119,7 @@ async def rate_limit(request: Request, call_next):
         path.startswith("/api/brands/generate")
         or path.startswith("/api/websites/")
         or path.startswith("/api/projects/")
-        and any(
-            part in path
-            for part in ("/site-builds", "/brand-kits", "/runs", "/approvals")
-        )
+        and any(part in path for part in ("/site-builds", "/brand-kits", "/runs", "/approvals"))
     )
     limit, window = (20, 60) if expensive else (300, 60)
     allowed, retry_after = await check_rate_limit(

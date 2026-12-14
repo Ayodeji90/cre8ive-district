@@ -101,8 +101,10 @@ class BusinessDiscoveryAssessment(BaseModel):
         missing: list[DiscoveryFieldId] = []
         for field_id in RESEARCH_REQUIRED_FIELDS:
             fact = facts.get(field_id)  # type: ignore[arg-type]
-            valid = fact is not None and fact.status in {"confirmed", "recommended"} and bool(
-                fact.value
+            valid = (
+                fact is not None
+                and fact.status in {"confirmed", "recommended"}
+                and bool(fact.value)
             )
             if field_id in FOUNDER_CONFIRMATION_FIELDS:
                 valid = valid and fact is not None and fact.status == "confirmed"

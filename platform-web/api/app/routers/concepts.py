@@ -88,7 +88,8 @@ async def start_research(
             status_code=409,
             detail={
                 "message": "Complete the required business discovery fields before research.",
-                "missing_fields": missing or [
+                "missing_fields": missing
+                or [
                     "core_offering",
                     "target_customer",
                     "customer_problem",
@@ -123,9 +124,7 @@ async def get_latest_concept(
 ) -> BusinessConcept:
     await assert_business_owner(db, business_id, user)
     conversation_id = await _current_conversation_id(db, business_id, user.id)
-    concept = await concept_service.latest_concept(
-        db, business_id, conversation_id=conversation_id
-    )
+    concept = await concept_service.latest_concept(db, business_id, conversation_id=conversation_id)
     if concept is None:
         raise HTTPException(status_code=404, detail="No business concept exists yet")
     return concept
@@ -139,20 +138,18 @@ async def get_concept_status(
 ) -> dict:
     await assert_business_owner(db, business_id, user)
     conversation_id = await _current_conversation_id(db, business_id, user.id)
-    concept = await concept_service.latest_concept(
-        db, business_id, conversation_id=conversation_id
-    )
-    research_query = select(MarketResearchRun).where(
-        MarketResearchRun.business_id == business_id
-    )
+    concept = await concept_service.latest_concept(db, business_id, conversation_id=conversation_id)
+    research_query = select(MarketResearchRun).where(MarketResearchRun.business_id == business_id)
     if conversation_id is not None:
-        research_query = research_query.where(
-            MarketResearchRun.conversation_id == conversation_id
-        )
+        research_query = research_query.where(MarketResearchRun.conversation_id == conversation_id)
     run = await db.scalar(research_query.order_by(MarketResearchRun.created_at.desc()))
     return {
-        "concept": ConceptResponse.model_validate(concept).model_dump(mode="json") if concept else None,
-        "research_run": ResearchRunResponse.model_validate(run).model_dump(mode="json") if run else None,
+        "concept": ConceptResponse.model_validate(concept).model_dump(mode="json")
+        if concept
+        else None,
+        "research_run": ResearchRunResponse.model_validate(run).model_dump(mode="json")
+        if run
+        else None,
     }
 
 

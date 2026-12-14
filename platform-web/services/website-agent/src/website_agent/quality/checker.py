@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from html.parser import HTMLParser
 
 from website_agent.domain.spec import QualityIssue, QualityReport
 

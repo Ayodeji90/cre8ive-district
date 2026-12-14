@@ -13,7 +13,9 @@ from branding_agent.domain.discovery import BusinessDiscoveryAssessment
 
 
 class BrandBriefExtract(BaseModel):
-    business_discovery: BusinessDiscoveryAssessment = Field(default_factory=BusinessDiscoveryAssessment)
+    business_discovery: BusinessDiscoveryAssessment = Field(
+        default_factory=BusinessDiscoveryAssessment
+    )
     business_name: str | None = None
     description: str | None = None
     industry: str | None = None

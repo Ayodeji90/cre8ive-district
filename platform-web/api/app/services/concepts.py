@@ -57,7 +57,9 @@ def build_queries(
 async def search_market(queries: list[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     settings = get_settings()
     if not settings.TAVILY_API_KEY.strip():
-        raise RuntimeError("Market research is not configured. Set TAVILY_API_KEY to enable research.")
+        raise RuntimeError(
+            "Market research is not configured. Set TAVILY_API_KEY to enable research."
+        )
 
     sources_by_url: dict[str, dict[str, Any]] = {}
     async with httpx.AsyncClient(timeout=httpx.Timeout(25, connect=5)) as client:
@@ -95,9 +97,9 @@ async def search_market(queries: list[str]) -> tuple[list[dict[str, Any]], list[
                 )
                 source["queries"].append(query)
 
-    sources = sorted(sources_by_url.values(), key=lambda item: item.get("score") or 0, reverse=True)[
-        :MAX_SOURCES
-    ]
+    sources = sorted(
+        sources_by_url.values(), key=lambda item: item.get("score") or 0, reverse=True
+    )[:MAX_SOURCES]
     findings = [
         {
             "source_url": item["url"],
@@ -112,7 +114,10 @@ async def search_market(queries: list[str]) -> tuple[list[dict[str, Any]], list[
 
 
 def draft_concept(
-    business: Business, run: MarketResearchRun, sources: list[dict[str, Any]], feedback: str | None = None
+    business: Business,
+    run: MarketResearchRun,
+    sources: list[dict[str, Any]],
+    feedback: str | None = None,
 ) -> dict[str, Any]:
     preferences = business.preferences or {}
     audience = preferences.get("target_audience")
@@ -128,11 +133,22 @@ def draft_concept(
     ]
     location = run.location
     assumptions = [
-        {"statement": "The initial customer segment is not yet confirmed.", "reason": "Validate through customer interviews."},
-        {"statement": "Pricing and willingness to pay need local validation.", "reason": "Search results are not a substitute for customer interviews or transaction data."},
+        {
+            "statement": "The initial customer segment is not yet confirmed.",
+            "reason": "Validate through customer interviews.",
+        },
+        {
+            "statement": "Pricing and willingness to pay need local validation.",
+            "reason": "Search results are not a substitute for customer interviews or transaction data.",
+        },
     ]
     if not sources:
-        assumptions.append({"statement": "No market sources were returned.", "reason": "Research results were empty; treat this concept as an unvalidated draft."})
+        assumptions.append(
+            {
+                "statement": "No market sources were returned.",
+                "reason": "Research results were empty; treat this concept as an unvalidated draft.",
+            }
+        )
     return {
         "founder_inputs": {
             "idea": run.raw_idea,
@@ -151,22 +167,35 @@ def draft_concept(
             "business_assumptions": preferences.get("business_assumptions", []),
             "business_discovery": preferences.get("business_discovery", {}),
         },
-        "title": business.name if business.name and business.name.lower() != "my business" else "Business concept",
+        "title": business.name
+        if business.name and business.name.lower() != "my business"
+        else "Business concept",
         "one_line_summary": run.raw_idea,
-        "customer_problem": "Problem hypothesis to validate with prospective customers, based on this idea: " + run.raw_idea,
-        "target_customer": audience or "To be confirmed with the founder and local customer interviews.",
+        "customer_problem": "Problem hypothesis to validate with prospective customers, based on this idea: "
+        + run.raw_idea,
+        "target_customer": audience
+        or "To be confirmed with the founder and local customer interviews.",
         "location": location,
         "proposed_offer": run.raw_idea,
         "value_proposition": "A provisional customer benefit to validate against the alternatives found in research.",
-        "delivery_model": preferences.get("delivery_model") or "To be selected based on customer access and founder resources.",
+        "delivery_model": preferences.get("delivery_model")
+        or "To be selected based on customer access and founder resources.",
         "revenue_model_hypothesis": "Pricing and revenue model are hypotheses; confirm through local competitor pricing and customer interviews.",
-        "pricing_hypothesis": preferences.get("pricing_hypothesis") or "Compare local alternatives and test willingness to pay before setting a final price.",
+        "pricing_hypothesis": preferences.get("pricing_hypothesis")
+        or "Compare local alternatives and test willingness to pay before setting a final price.",
         "operating_requirements": preferences.get("operating_requirements", []),
-        "customer_acquisition_strategy": [preferences["customer_acquisition"]] if preferences.get("customer_acquisition") else ["Interview prospective customers and run a small pilot."],
+        "customer_acquisition_strategy": [preferences["customer_acquisition"]]
+        if preferences.get("customer_acquisition")
+        else ["Interview prospective customers and run a small pilot."],
         "competitors_and_alternatives": competitors,
         "demand_signals": signals,
-        "differentiation_hypotheses": ["Use the founder's specific customer insight and local context to shape the offer; validate before making market claims."],
-        "risks_and_unknowns": ["Online search coverage may miss offline competitors and informal providers.", "Search visibility does not measure demand or willingness to pay."],
+        "differentiation_hypotheses": [
+            "Use the founder's specific customer insight and local context to shape the offer; validate before making market claims."
+        ],
+        "risks_and_unknowns": [
+            "Online search coverage may miss offline competitors and informal providers.",
+            "Search visibility does not measure demand or willingness to pay.",
+        ],
         "validation_plan": [
             "Interview 5 to 10 people in the intended customer segment.",
             "Compare the offer and price with the linked local alternatives.",
@@ -227,7 +256,11 @@ async def execute_research_run(db: AsyncSession, ai: Any, run_id: uuid.UUID) -> 
         if business is None:
             raise LookupError("Business not found")
         feedback = next(
-            (item.get("revision_feedback") for item in run.findings if item.get("revision_feedback")),
+            (
+                item.get("revision_feedback")
+                for item in run.findings
+                if item.get("revision_feedback")
+            ),
             None,
         )
         result = await ai.synthesize_business_concept(
@@ -244,11 +277,17 @@ async def execute_research_run(db: AsyncSession, ai: Any, run_id: uuid.UUID) -> 
                 "delivery_model": (business.preferences or {}).get("delivery_model"),
                 "revenue_model": (business.preferences or {}).get("revenue_model"),
                 "pricing_hypothesis": (business.preferences or {}).get("pricing_hypothesis"),
-                "operating_requirements": (business.preferences or {}).get("operating_requirements", []),
+                "operating_requirements": (business.preferences or {}).get(
+                    "operating_requirements", []
+                ),
                 "customer_acquisition": (business.preferences or {}).get("customer_acquisition"),
                 "differentiation": (business.preferences or {}).get("differentiation", []),
-                "constraints_and_risks": (business.preferences or {}).get("constraints_and_risks", []),
-                "business_assumptions": (business.preferences or {}).get("business_assumptions", []),
+                "constraints_and_risks": (business.preferences or {}).get(
+                    "constraints_and_risks", []
+                ),
+                "business_assumptions": (business.preferences or {}).get(
+                    "business_assumptions", []
+                ),
                 "business_discovery": (business.preferences or {}).get("business_discovery", {}),
             },
         )
@@ -279,11 +318,14 @@ async def execute_research_run(db: AsyncSession, ai: Any, run_id: uuid.UUID) -> 
         run.findings = findings
         run.status = "completed"
         run.completed_at = datetime.now(UTC)
-        next_version = (await db.scalar(
-            select(func.coalesce(func.max(BusinessConcept.version), 0)).where(
-                BusinessConcept.business_id == business.id
+        next_version = (
+            await db.scalar(
+                select(func.coalesce(func.max(BusinessConcept.version), 0)).where(
+                    BusinessConcept.business_id == business.id
+                )
             )
-        ) or 0) + 1
+            or 0
+        ) + 1
         concept = BusinessConcept(
             business_id=business.id,
             research_run_id=run.id,
@@ -397,29 +439,45 @@ async def approve_concept(
     }
 
 
-async def reconcile_research_runs(*, stale_after_seconds: int = 900, limit: int = 50) -> dict[str, int]:
+async def reconcile_research_runs(
+    *, stale_after_seconds: int = 900, limit: int = 50
+) -> dict[str, int]:
     from app.db import async_session_factory
     from app.services.jobs import enqueue_market_research
 
     stale_before = datetime.now(UTC) - timedelta(seconds=stale_after_seconds)
     async with async_session_factory() as db:
-        rows = list((await db.execute(
-            select(MarketResearchRun)
-            .where(
-                MarketResearchRun.status.in_(("queued", "queue_failed")),
+        rows = list(
+            (
+                await db.execute(
+                    select(MarketResearchRun)
+                    .where(
+                        MarketResearchRun.status.in_(("queued", "queue_failed")),
+                    )
+                    .order_by(MarketResearchRun.created_at.asc())
+                    .limit(limit)
+                )
             )
-            .order_by(MarketResearchRun.created_at.asc())
-            .limit(limit)
-        )).scalars().all())
-        rows.extend(list((await db.execute(
-            select(MarketResearchRun)
-            .where(
-                MarketResearchRun.status == "running",
-                MarketResearchRun.started_at < stale_before,
+            .scalars()
+            .all()
+        )
+        rows.extend(
+            list(
+                (
+                    await db.execute(
+                        select(MarketResearchRun)
+                        .where(
+                            MarketResearchRun.status == "running",
+                            MarketResearchRun.started_at < stale_before,
+                        )
+                        .order_by(MarketResearchRun.started_at.asc())
+                        .limit(max(0, limit - len(rows)))
+                    )
+                )
+                .scalars()
+                .all()
             )
-            .order_by(MarketResearchRun.started_at.asc())
-            .limit(max(0, limit - len(rows)))
-        )).scalars().all()))
+        )
         found = queued = 0
         for run in rows:
             found += 1

@@ -93,9 +93,7 @@ async def generate_brand_job(ctx: dict, business_id: str) -> str:
                             recovery_db,
                             kind="brand_generation",
                             payload={"business_id": business_id},
-                            idempotency_key=(
-                                f"brand-retry:{brand.id}:{current.attempt_count}"
-                            ),
+                            idempotency_key=(f"brand-retry:{brand.id}:{current.attempt_count}"),
                         )
                         await recovery_db.commit()
             raise
@@ -117,9 +115,7 @@ async def generate_brand_job(ctx: dict, business_id: str) -> str:
 
 async def market_research_job(ctx: dict, research_run_id: str) -> str:
     async with async_session_factory() as db:
-        concept = await execute_research_run(
-            db, ctx["ai"], uuid.UUID(research_run_id)
-        )
+        concept = await execute_research_run(db, ctx["ai"], uuid.UUID(research_run_id))
         if concept.research_run_id is not None:
             from app.models import Conversation, MarketResearchRun
 
@@ -197,9 +193,7 @@ async def generate_website_job(ctx: dict, website_id: str, job_token: str) -> st
             raise
 
 
-async def publish_website_job(
-    ctx: dict, website_id: str, approval_id: str | None = None
-) -> str:
+async def publish_website_job(ctx: dict, website_id: str, approval_id: str | None = None) -> str:
     async with async_session_factory() as db:
         website = await db.get(Website, uuid.UUID(website_id))
         if website is None:

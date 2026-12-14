@@ -1,7 +1,7 @@
 import asyncio
+import hashlib
 import io
 import json
-import hashlib
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -148,7 +148,9 @@ async def render_brand_assets(request: dict[str, Any], storage: Storage) -> dict
             selected_entry = {"url": str(entry)}
     if selected_entry is None:
         raise AssetRenderError("The selected approved logo asset was not found")
-    source_url = selected_entry.get("url") if isinstance(selected_entry, dict) else str(selected_entry)
+    source_url = (
+        selected_entry.get("url") if isinstance(selected_entry, dict) else str(selected_entry)
+    )
     if not source_url:
         raise AssetRenderError("Brand has no logo to render")
 

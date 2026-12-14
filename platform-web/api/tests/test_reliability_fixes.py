@@ -11,7 +11,9 @@ from sqlalchemy import select
 
 from app.models import (
     ApprovalItem,
+    Brand,
     Business,
+    BusinessConcept,
     Conversation,
     Message,
     Order,
@@ -158,6 +160,23 @@ async def test_preview_is_not_publication_and_requires_approval(
             name=business.name,
         )
         db.add(project)
+        db.add(
+            BusinessConcept(
+                business_id=business.id,
+                version=1,
+                status="approved",
+                concept={"summary": "Hand-thrown ceramics in Lagos"},
+                approved_by=customer.id,
+            )
+        )
+        db.add(
+            Brand(
+                business_id=business.id,
+                version=1,
+                status="ready_for_review",
+                validation={"passed": True},
+            )
+        )
         await db.commit()
         await db.refresh(project)
 

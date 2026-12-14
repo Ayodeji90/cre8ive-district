@@ -205,9 +205,7 @@ async def delete_business(
     """
     business = await assert_business_owner(db, business_id, user)
     await db.execute(delete(Conversation).where(Conversation.business_id == business.id))
-    project_id = await db.scalar(
-        select(Project.id).where(Project.business_id == business.id)
-    )
+    project_id = await db.scalar(select(Project.id).where(Project.business_id == business.id))
     if project_id is not None:
         project = await db.get(Project, project_id)
         if project is not None:

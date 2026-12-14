@@ -180,16 +180,20 @@ async def reconcile_outbox(*, limit: int = 100) -> dict[str, int]:
     async with async_session_factory() as db:
         stale = datetime.now(UTC) - timedelta(minutes=10)
         revived = (
-            await db.execute(
-                select(OutboxJob).where(
-                    OutboxJob.status == RUNNING,
-                    or_(
-                        OutboxJob.updated_at <= stale,
-                        OutboxJob.updated_at.is_(None),
-                    ),
+            (
+                await db.execute(
+                    select(OutboxJob).where(
+                        OutboxJob.status == RUNNING,
+                        or_(
+                            OutboxJob.updated_at <= stale,
+                            OutboxJob.updated_at.is_(None),
+                        ),
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for job in revived:
             job.status = PENDING
             job.available_at = datetime.now(UTC)

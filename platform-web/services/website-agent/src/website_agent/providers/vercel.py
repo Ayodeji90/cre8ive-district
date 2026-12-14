@@ -122,7 +122,9 @@ class LiveVercelDeployer:
                             json={
                                 "name": project_name,
                                 "target": "production",
-                                "meta": {"idempotencyKey": idempotency_key} if idempotency_key else {},
+                                "meta": {"idempotencyKey": idempotency_key}
+                                if idempotency_key
+                                else {},
                                 "files": deployment_payload_files,
                                 "projectSettings": {
                                     "framework": None,

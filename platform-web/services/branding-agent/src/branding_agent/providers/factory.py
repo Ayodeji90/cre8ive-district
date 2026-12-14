@@ -62,7 +62,9 @@ def build_llm_deployments(settings: Settings) -> list[LLMDeployment]:
         models = (
             [item.strip() for item in settings.NVIDIA_NIM_MODELS.split(",") if item.strip()]
             if provider == "nvidia_nim" and settings.NVIDIA_NIM_MODELS.strip()
-            else [model.strip()] if model.strip() else []
+            else [model.strip()]
+            if model.strip()
+            else []
         )
         if not models:
             log.warning("llm_provider_skipped_missing_model", provider=provider)
