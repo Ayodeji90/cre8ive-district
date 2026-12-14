@@ -1,12 +1,12 @@
 # Cre8ive District — MVP Requirements for Product-Market Fit
 
-**Date:** 16 November 2026
+**Date:** 14 December 2026 (scope updated)
 **Reference model:** Foundable (AI brand-launch platform, US market)
 **Target:** Nigerian and African entrepreneurs launching businesses
 
 This document defines every requirement needed to reach product-market fit. Each requirement is classified as Functional (what the system does) or Non-Functional (how well it does it), tagged with priority (P0 = launch blocker, P1 = needed within 30 days, P2 = deferred), and mapped to current implementation status.
 
-**Product-market fit definition for this MVP:** A customer can describe their business, receive a coherent brand identity and working website, pay in Naira, and launch — all in one session, with quality that makes them share the product with other founders.
+**MVP outcome:** A customer can describe their business, receive a reviewed brand package and a fact-grounded website draft with a private preview, and pay in Naira. Website deployment is deferred beyond this MVP.
 
 ---
 
@@ -73,8 +73,8 @@ Functional requirements describe what the system must do. Grouped by the custome
 | FR-5.1 | System generates a multi-page website from business facts and brand outputs (home, about, services, contact) | P0 | Implemented — Website Agent with template rendering |
 | FR-5.2 | Generated website uses the customer's brand colors, fonts, logo, and copy | P0 | Implemented — brand inputs feed site spec |
 | FR-5.3 | Website content is grounded in customer facts; no invented awards, testimonials, or service claims | P0 | Implemented in prompt constraints |
-| FR-5.4 | System deploys the website to a real URL (Vercel subdomain) and reports the actual deployment status | P0 | Implemented — Vercel deployer in Website Agent |
-| FR-5.5 | Customer can see their live website URL only after deployment succeeds; never a broken or pending link shown as "live" | P0 | Implemented — status state machine |
+| FR-5.4 | System deploys the website to a real URL (Vercel subdomain) and reports the actual deployment status | P2 | Deferred — deployment/publishing is explicitly outside the MVP; do not expose it in the MVP flow |
+| FR-5.5 | Customer can see their live website URL only after deployment succeeds; never a broken or pending link shown as "live" | P2 | Deferred — MVP creates a private preview only and must not represent it as live |
 | FR-5.6 | Website job survives worker restart and Redis outage; stale jobs are recovered | P0 | Implemented — PostgreSQL job state with recovery |
 | FR-5.7 | Customer can retry a failed website generation | P0 | Implemented — retry API |
 | FR-5.8 | Quality checks on generated website: mobile responsive, valid HTML, no placeholder text, brand consistency | P1 | Partial — quality checker exists in Website Agent |
@@ -139,7 +139,7 @@ Non-functional requirements define quality attributes. These are what separate a
 | NFR-1.2 | API response time < 500ms for authenticated requests (p95) | P0 | Measured at API gateway |
 | NFR-1.3 | Chat first token latency < 2s from message send | P0 | Measured at WebSocket |
 | NFR-1.4 | Brand generation completes within 3 minutes for a standard package | P0 | Measured end-to-end |
-| NFR-1.5 | Website generation and deployment within 5 minutes | P0 | Measured from job enqueue to live URL |
+| NFR-1.5 | Website draft generation and preview within 5 minutes | P0 | Not verified — measure from job enqueue to a ready private preview |
 | NFR-1.6 | Asset rendering (logos + PDF + ZIP) within 2 minutes after approval | P1 | Measured from approve to download-ready |
 
 ### NFR-2: Reliability
@@ -253,7 +253,7 @@ What Foundable does that Cre8ive District needs for competitive parity at MVP.
 | Typography selection | Google Fonts curated pairs | Yes | Implemented |
 | Brand guidelines PDF | PDF generation in asset pipeline | Yes | Implemented |
 | Website generation | Multi-page site via Website Agent | Yes | Implemented |
-| Website deployment | Vercel subdomain deployment | Yes | Implemented |
+| Website deployment | Vercel subdomain deployment | No | Deferred beyond the MVP; private preview only |
 | Stripe payment | Paystack (Naira) payment | Yes | Implemented |
 | Email magic link auth | Resend magic link + Google OAuth | Yes | Partial |
 | Real-time generation progress | Job status + SSE events | Yes | Implemented |
@@ -272,7 +272,7 @@ What Foundable does that Cre8ive District needs for competitive parity at MVP.
 ### P0: Launch blockers (must have for first paying customer)
 
 **Functional (22 items):**
-FR-1.1, FR-1.3, FR-2.1, FR-2.2, FR-2.3, FR-2.4, FR-2.5, FR-2.7, FR-3.1 through FR-3.6, FR-3.8, FR-3.9, FR-4.1 through FR-4.10, FR-5.1 through FR-5.7, FR-6.1 through FR-6.5, FR-6.7, FR-7.1 through FR-7.5, FR-7.8, FR-8.1 through FR-8.4, FR-8.6
+FR-1.1, FR-1.3, FR-2.1, FR-2.2, FR-2.3, FR-2.4, FR-2.5, FR-2.7, FR-3.1 through FR-3.6, FR-3.8, FR-3.9, FR-4.1 through FR-4.10, FR-5.1 through FR-5.3, FR-5.6 through FR-5.7, FR-6.1 through FR-6.5, FR-6.7, FR-7.1 through FR-7.5, FR-7.8, FR-8.1 through FR-8.4, FR-8.6
 
 **Non-Functional (27 items):**
 NFR-1.1 through NFR-1.5, NFR-2.1 through NFR-2.6, NFR-3.1 through NFR-3.10, NFR-4.1, NFR-4.3, NFR-4.5, NFR-5.1, NFR-5.3 through NFR-5.6, NFR-6.1 through NFR-6.6, NFR-6.8, NFR-7.1 through NFR-7.3, NFR-7.5, NFR-7.6, NFR-8.1 through NFR-8.5, NFR-8.7, NFR-9.1, NFR-9.2, NFR-9.4, NFR-9.5

@@ -2,7 +2,7 @@
 
 **Canonical record of implementation, gaps, verification, and next actions**
 
-**Reviewed:** 20 November 2026
+**Reviewed:** 14 December 2026
 
 ## Status rules
 
@@ -14,6 +14,45 @@
 Code presence is not production completion. Do not use “completed” without evidence for the full acceptance path.
 
 ## Current snapshot
+
+**Milestone 0 baseline, 14 December 2026.** Current branch: `docs/mvp-milestone-0-baseline`, based on `df329db837fa432e5865c9bbf5e370caa8089b13` (`feat: integrate workspace redesign and business discovery (#4)`). The user-approved MVP scope ends at a private website preview and review; deployment/publishing is deferred. This is a docs-and-evidence milestone only: no product code has been changed.
+
+### Verified baseline
+
+Commands below were run against the local checkout on 14 December 2026. “Pass” means only the named check passed; it does not prove the full customer journey works.
+
+| Check | Result |
+|---|---|
+| `cd platform-web && make up` | Pass — Compose built and started Postgres, Redis, API, worker, Branding Agent, Website Agent, and Run Engine. |
+| `cd platform-web && make doctor` | Pass on rerun — all declared service dependencies and readiness checks passed. The first invocation hit a transient API `starting` race. |
+| `cd platform-web/api && alembic upgrade head` | Pass — current database upgraded to `l2b4d6f8a013`. |
+| Fresh PostgreSQL database: `alembic upgrade head && alembic check` | Pass — `No new upgrade operations detected.` |
+| `PATH="$PWD/api/.venv/bin:$PATH" make lint` from `platform-web` | Pass — Ruff check and format checks for API and all three Python services. |
+| `PATH="$PWD/api/.venv/bin:$PATH" make test` from `platform-web` | Fail — API 85 passed; Branding Agent 43 passed / 3 failed (provider-factory expectation mismatches). |
+| `pytest -q` in Website Agent | Pass — 21 passed. |
+| `pytest -q` in Run Engine | Pass — 14 passed. |
+| `pyright app` in API | Fail — 18 reported type errors. |
+| `pnpm lint` from `platform-web` | Pass. |
+| `pnpm typecheck` from `platform-web` | Pass across all apps/packages. |
+| `pnpm --filter @cre8ive/platform test` from `platform-web` | Fail when rerun without the build: 47 passed / 6 exceeded the configured 5-second timeout; 4 test files failed, 9 passed. Marketing and Admin contain no test files and pass only because scripts use `--passWithNoTests`. |
+| `pnpm build` from `platform-web` | Fail — platform and Admin compiled, but the workspace build exited during page-data collection; Marketing had not completed. |
+| `alembic downgrade base` on disposable DB | Intentionally blocked — migration `8e1c4d6a2b90` is forward-only; an earlier guarded credit downgrade also requires explicit opt-in. Do not treat this as ordinary reversible-migration support. |
+| Full browser journey: signup → intake/research → brand review/assets → website preview | Not verified — service readiness and unit tests do not establish provider-backed customer-flow behavior. |
+
+### Ranked baseline gaps
+
+1. **Blocker for approved MVP scope:** deployment remains reachable. `platform-web/api/app/routers/websites.py` exposes publish routes, `platform-web/api/app/services/website_gen.py` calls the Website Agent deploy endpoint, and Build UI has publish/live states. No deploy-off feature gate was found. The MVP must end at private preview.
+2. **Major:** full browser customer journey and real provider-backed sign-in, research, branding, and preview generation remain unverified. `make doctor` reports readiness, not successful generations.
+3. **Major:** Branding Agent provider-factory tests fail (3); API Pyright reports 18 errors; frontend production build fails during page-data collection.
+4. **Major:** Marketing and Admin test scripts allow empty suites to exit successfully; Admin remains a scaffold without a working human-review queue.
+5. **Major:** Run Engine is not yet verified as the end-to-end workflow coordinator; its context gatherer has a sample-context fallback when `PLATFORM_API_KEY` is absent.
+6. **Note:** remote image download protections reject private IPs and constrain HTTPS/size/redirects, but the Branding Agent downloader has no configured trusted-host allowlist.
+
+The detailed output remains in the command sessions from this baseline run and the independent drift notes in `docs/REVIEW_LOG.md`. The current migration head is a single head, `l2b4d6f8a013`. The fresh-database `alembic check` passed; an earlier transient message suggesting schema drift was incorrect and is superseded by this clean-database result.
+
+### Milestone plan confirmation
+
+Keep the milestone order in `docs/MVP_BUILD_PROMPT.md`: foundation, intake/brand generation, human review, asset delivery, billing, website preview, then Run Engine coordination. The founder has confirmed preview-only website creation for this MVP; do not deploy or publish customer sites. Before M2, re-scope its Business-keyed chat and recent-history tasks as verification or gap closure because those implementations are already present; do not rebuild them blindly. PR #2 was superseded by consolidated PR #4, which is already merged to `main`; no further merge decision is pending for that branch. The complete MVP customer journey remains unverified, so this baseline is not evidence that the product is ready for a customer pilot.
 
 The repository contains three Next.js apps, a FastAPI platform API, a background worker, and separate Branding Agent, Website Agent, and Run Engine services. Local PostgreSQL and Redis are defined in Docker Compose. The marketing app presents the AI brand-launch product and has a waitlist.
 
@@ -34,26 +73,25 @@ The main product path is partly connected: authenticated chat captures business 
 | Human review | Backend review list/detail/claim/approve/revise/reject endpoints; approval can enqueue rendering. | Admin app remains a scaffold; build a usable review queue and auditable operator flow. |
 | Billing/credits | Paystack initialize/verify/webhook path, order and credit ledger, balances/deductions, UI methods. | Verify sandbox payments, webhook duplicates/replay, refunds/reconciliation, business ownership, and idempotent credit charging. |
 | Assets/delivery | Storage abstraction, asset rendering, signed links/email delivery path, delivery job. | Verify provider permissions, link expiry, job retry, delivery success/failure, and recovery. |
-| Website Agent | Site specification, AI-copy provider path, template-based rendering, quality checker, persistent repository, Vercel deployer, health/readiness routes. | Validate live generation quality, deployment errors/redeploys/domains, and persistence under restart. Templates provide structure; this is not arbitrary code generation. |
+| Website Agent | Site specification, AI-copy provider path, template-based rendering, quality checker, persistent repository, Vercel deployer, health/readiness routes. | MVP gap: deployment must be unreachable; validate private preview and quality path. Templates provide structure; this is not arbitrary code generation. |
 | Website jobs | PostgreSQL job state, tokenized deterministic enqueue, attempt/error metadata, periodic recovery, owner status/retry API, workspace diagnostics. Migration: a09c68f54b21. | Apply migration and test Redis outage, worker crash, stale recovery, duplicate enqueue, retries, owner UI, and no false “live” status. Not tested in this change. |
 | Run Engine | Persistent run/task/event state, PostgreSQL advisory locks, active-run recovery, pause/resume/cancel/approval, SSE, budget/permissions. | Non-stub execution currently creates reviewable draft artifacts; real website/social/outreach actions are not implemented. Add external action safety/idempotency if autonomous execution stays in scope. |
-| CI/contracts | Root GitHub Actions workflows define frontend lint/typecheck/test/build and backend API/agent/Run Engine/migration/Compose/Docker checks. Versioned branding intake/strategy schemas exist. | PR #2 checks are running; GitHub rules and environments are unverified; frontend test scripts allow empty suites; release workflow has open safety defects listed below. |
+| CI/contracts | Root GitHub Actions workflows define frontend lint/typecheck/test/build and backend API/agent/Run Engine/migration/Compose/Docker checks. Versioned branding intake/strategy schemas exist. | PR #4 is merged to `main` at `df329db`; repository protections/environments are unverified; frontend test scripts allow empty suites; this baseline found API type errors and a frontend build failure. |
 
 Implementation map: **platform-web/apps/** (web), **platform-web/api/app/** (API), **platform-web/api/app/worker.py** (worker), **platform-web/services/** (agents and Run Engine), **platform-web/contracts/** (shared schemas), **platform-web/docker-compose.yml** (local stack). Local startup and diagnosis: **docs/LOCAL_DEVELOPMENT.md**. Deployment: **docs/DEPLOYMENT.md**.
 
 ## Next actions, in priority order
 
-### P0 — Integrate the pushed feature branch
+### Historical — Integrate the pushed feature branch (resolved)
 
-Live GitHub review on 20 November 2026:
+Live GitHub review on 20 November 2026 (superseded by PR #4):
 - `main` is at `4ad2bbe` after merging Branding Agent [PR #1](https://github.com/Ayodeji90/cre8ive-district/pull/1).
 - The remote feature branch was at `301efc2`, 10 commits ahead and 4 behind `main`. It is now integrated locally at `4fbd3d2` (11 commits ahead, 0 behind); the merge preserved the Branding Agent intake files and the feature branch's provider safeguards and tests.
 - Draft [PR #2](https://github.com/Ayodeji90/cre8ive-district/pull/2) is open against `main` at `ba057be`. At review, Compose config passed, frontend checks were running, backend checks were queued/running, and both Vercel preview statuses were pending.
 - Merged PR #1 reports a failed Vercel check for `app.cre8ivedistrict` and a successful check for `cre8ive_dist`; confirm the intended app deploy separately.
 - The merge conflicts in `.gitignore` and six Branding Agent files (`Dockerfile`, `pyproject.toml`, API app, config, stub provider, and provider factory test) have been resolved and reviewed. The Docker build now includes the merged service README.
 
-1. Review the complete feature diff for behavior that should be split or removed before merge.
-2. Keep PR #2 in draft until the scope and CI failures are reviewed; then require frontend and backend CI gates and review every status check before merge.
+PR #4 subsequently consolidated and merged the workspace redesign. PR #2/#3 were superseded/closed; do not resume this action list.
 
 ### P0 — Make CI and release workflows safe to merge
 
@@ -91,12 +129,11 @@ Verification (21 November 2026, real PostgreSQL + SQLite suite):
 Frontend contract (finalized):
 - Load the selected business via `GET /api/businesses/{id}/state`.
 - Call `POST /api/businesses/{id}/chat/resume` with an optional JSON body `{"initial_idea": "..."}`. On a new conversation the idea is persisted as the first inbound customer message; on a resumed conversation it is ignored. The body is optional.
-- Keep calling `/api/chat/start` until the frontend migration completes; `/api/chat/start/compatibility` delegates to it so the old contract stays live.
+- The current frontend uses the Business-keyed state/resume flow. The legacy `/api/chat/start` endpoint remains for compatibility; do not treat it as the active customer path.
 - Idea preservation path: marketing waitlist/idea → sign-in or account creation → workspace load → chat resume with `initial_idea`. The idea is saved exactly once, on the first new conversation.
 
 Remaining gap:
-- The frontend still calls `/api/chat/start`; no frontend consumer of the new Business-keyed routes was found.
-- Idea preservation through marketing → sign-in → workspace has not been exercised end to end on the integrated branch.
+- The Business-keyed flow exists in code, but the complete idea preservation path has not been exercised end to end in a browser on this baseline.
 
 ### P0 — Verify the complete MVP customer journey
 
@@ -104,7 +141,7 @@ Run this on the integrated branch with stubbed external providers, then repeat a
 1. Marketing waitlist/idea → sign-in or account creation → same idea in Abija.
 2. Create/select a Business → refresh/relogin → same Business and conversation resume.
 3. Intake → persisted facts → brand generation → customer review/revision → asset delivery.
-4. Website generation → quality/status reporting → real deployment URL only after successful deployment.
+4. Website generation → quality/status reporting → private preview and customer review. Deployment is deferred beyond the MVP.
 5. Exercise provider failure, retry, duplicate request, owner isolation, and mobile/keyboard paths.
 
 Record the command, environment, commit SHA, result, and any failures. A green unit suite alone does not verify this cross-service journey.
@@ -113,7 +150,7 @@ Record the command, environment, commit SHA, result, and any failures. A green u
 
 1. Decide whether AWS ECS is the launch host or a later migration; update the deployment plan to match.
 2. If AWS is selected now, complete staging infrastructure and GitHub Environment configuration, deploy the tested artifact, run health and customer-flow smoke checks, and verify rollback.
-3. Configure production email, Google OAuth, AI, payment, object storage, and deployment providers; the latest frontend report showed missing/invalid Google and Resend credentials.
+3. Configure production email, Google OAuth, AI, payment, and object storage only when production is approved; local provider-backed flows still need explicit end-to-end verification. Website deployment remains deferred under the current MVP decision.
 4. Complete rate limits, account recovery, data deletion/retention, privacy and AI disclosures, terms, payment reconciliation, backup/restore, monitoring, and support ownership.
 5. Run a small customer pilot; measure completion, revision rate, deployment success, time-to-value, support load, and per-customer cost before expanding scope.
 

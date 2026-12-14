@@ -43,7 +43,7 @@ These are hypotheses. Interviews and early-user behavior must determine the firs
 3. Customer chats with Abija; conversation history and business details are saved, and Abija asks for missing information.
 4. The platform generates brand direction and identity outputs from the brief.
 5. Customer and, when selected, a human designer review and request revisions.
-6. The platform generates and validates a brand-aligned website, deploys it, and reports real deployment state.
+6. The platform generates and validates a brand-aligned website draft, shows a private preview, and records customer review/approval. Deployment is deferred beyond the MVP.
 7. Customer receives approved assets and a record of what was delivered.
 
 ## MVP scope
@@ -53,7 +53,7 @@ These are hypotheses. Interviews and early-user behavior must determine the firs
 | Identity and access | Secure sign-in; user-owned businesses, conversations, assets, and jobs; clear authorization at each API boundary. |
 | Guided intake | Streaming chat, persistent history, structured business context, clarification, reconnect behavior, and safe handling of provider failures. |
 | Brand creation | Strategy and messaging direction, palette, typography, logo concepts, website copy, structured package data, validation, and human/customer review. |
-| Website generation | Multi-page site from business facts and brand inputs, quality checks, real deployment, saved deployment result, status, retry, and diagnostics. |
+| Website generation | Multi-page site from business facts and brand inputs, quality checks, private preview, versioned draft, customer review/approval, status, retry, and diagnostics. No deployment in the MVP. |
 | Review and revisions | Persisted states, clear customer approvals, optional human review, and audit trail of changes. |
 | Asset delivery | Render organized files and provide a reliable, access-controlled download or delivery path. |
 | Billing | Payment initialization and verification, idempotent webhooks, auditable orders/credits, accurate balance, and clear customer-facing status. |
@@ -61,14 +61,16 @@ These are hypotheses. Interviews and early-user behavior must determine the firs
 
 ### Deferred until justified by evidence
 
-WhatsApp intake; social account OAuth, publishing, scheduling, and analytics; self-serve custom domains and advanced site editing; broad CRM/marketplace integrations; autonomous posting, outreach, or spending; generalized AI consulting; custom software or hardware. Add these only after validating customer need, delivery ownership, privacy/security impact, and ongoing support.
+Website deployment/publishing; WhatsApp intake; social account OAuth, publishing, scheduling, and analytics; self-serve custom domains and advanced site editing; broad CRM/marketplace integrations; autonomous posting, outreach, or spending; generalized AI consulting; custom software or hardware. Add these only after validating customer need, delivery ownership, privacy/security impact, and ongoing support.
+
+**Founder decision (14 December 2026):** The current MVP ends at a private website preview and customer review/approval. Do not deploy or publish customer websites in the MVP. Any deployment path must be disabled by default and unreachable from the customer MVP flow until this scope is changed explicitly.
 
 ### North-star product direction
 
 - Present marketing discovery and the signed-in workspace as one Cre8ive District experience, with a clear handoff from a visitor's idea to Abija and no confusing brand or navigation break. The target may be one Next.js app with route groups; this is a product experience decision, not a requirement to share one runtime or deployment forever.
 - Establish one canonical `ProjectState` for the customer's business brief, brand tokens and versions, site builds and deployment status, approvals, credits, and run progress. In the current schema, `Business` is the natural starting aggregate; evolve it rather than creating a parallel `projects` record without a distinct domain need. Represent state through related, versioned records and an API view rather than one oversized row.
 - Make the Run Engine the end-to-end orchestrator for Build and Run workflows. Branding and website capabilities should read from and write through versioned contracts against canonical state. They may remain separate worker services during transition; their internal service boundaries must not create competing customer-visible state.
-- Add sandbox preview, version history, and `*.cre8ivedistrict.app` publishing as the Build experience matures. Show a site as live only after deployment succeeds.
+- Add sandbox preview and version history in the MVP. Consider `*.cre8ivedistrict.app` publishing only after the MVP; show a site as live only after a later approved deployment actually succeeds.
 - Add approval cards for external actions, with clear scopes, recorded decisions, idempotent execution, and a reliable way to inspect or recover outcomes. Build an undo path for actions that can be safely reversed.
 - Close the loop with consented business telemetry and evidence-based recommendations. Abija can propose the next action; execution still follows the configured approval and permission rules.
 
