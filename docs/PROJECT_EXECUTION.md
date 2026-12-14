@@ -15,7 +15,7 @@ Code presence is not production completion. Do not use “completed” without e
 
 ## Current snapshot
 
-**Milestone 1a implementation in progress, 14 December 2026.** Current branch: `feat/m1a-baseline-green`, based directly on `origin/main` (`df329db`). M1a baseline and preview-safety work is being committed in small pieces. Authentication and real-provider work is deferred to M1b. The MVP scope ends at a private website preview and review; customer website deployment/publishing is deferred.
+**Milestone 1a implementation in progress, 14 December 2026.** Current branch: `feat/m1a-baseline-green`, based directly on `origin/main` (`df329db`). M1a baseline and preview-safety work is committed in small pieces in [PR #6](https://github.com/Ayodeji90/cre8ive-district/pull/6); its current GitHub checks pass, including required `API · Pyright`. Authentication and real-provider work is deferred to M1b. The MVP scope ends at a private website preview and review; customer website deployment/publishing is deferred.
 
 ### Verified baseline
 
@@ -81,7 +81,7 @@ The M1a ordering is reflected in the repository and repository settings. The ful
 
 Local and CI results differed for environment and host reasons, not because CI skipped the relevant suites. The original Branding local failures came from the developer root `.env` supplying NVIDIA model configuration that GitHub's clean runner did not have; the test fixture now overrides provider credential/model environment. The earlier frontend timeouts happened while multiple dependency installs, Pyright, lint/typecheck, and Vitest workers were running together; after those jobs stopped, the full frontend suite passed. The local production build ran all three Next.js apps simultaneously under Turbo; each build reported `cpus: 2`, and local compile/static-generation plus trace work took 17 minutes. The equivalent GitHub production build passed in 1m 6s on its separate runner. No production build error occurred locally; the elapsed-time difference reflects the runner/workload environment.
 
-M1a's code-level publish safeguards and CI baseline are implemented. The M1a branch is being pushed so GitHub can run the newly added Pyright job against the exact revision. M1b acceptance is a recorded sign-up, sign-in, sign-out, and session recovery, plus a real NVIDIA NIM reply. Neither real authentication nor real-provider E2E was run in M1a.
+M1a's code-level publish safeguards and CI baseline are implemented. PR #6 is open from `feat/m1a-baseline-green` to `main`; its current revision has passing GitHub checks, including the required `API · Pyright` check. M1b acceptance is a recorded sign-up, sign-in, sign-out, and session recovery, plus a real NVIDIA NIM reply. Neither real authentication nor real-provider E2E was run in M1a.
 
 ### Known-problem audit from `docs/MVP_BUILD_PROMPT.md` section 2
 
