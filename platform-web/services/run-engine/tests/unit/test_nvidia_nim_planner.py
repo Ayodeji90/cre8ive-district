@@ -48,7 +48,10 @@ def test_planner_uses_stub_when_local_ai_stub_mode_is_enabled():
     assert isinstance(create_planner_llm(settings), StubPlanner)
 
 
-def test_planner_requires_a_model_when_nvidia_key_is_configured():
+def test_planner_requires_a_model_when_nvidia_key_is_configured(monkeypatch):
+    # Settings reads process environment even when dotenv loading is disabled.
+    # Keep this case deterministic if a developer has NVIDIA_NIM_MODELS set.
+    monkeypatch.delenv("NVIDIA_NIM_MODELS", raising=False)
     settings = Settings(_env_file=None, AI_STUB=False, NVIDIA_NIM_API_KEY="nim-key")
 
     with pytest.raises(RuntimeError, match="NVIDIA_NIM_MODELS"):
