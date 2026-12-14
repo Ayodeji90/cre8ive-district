@@ -145,22 +145,23 @@ Acceptance:
 - A ranked defect list with file paths and severity.
 - A short written confirmation of the milestone plan below, with any changes proposed (do not apply them without approval).
 
-### Milestone 1: Foundation: auth, real AI, CI trust
+### Milestone 1: Green baseline, safe preview scope, auth, and real AI
 
-**Goal:** the app runs for a real person with real model output, and CI means something.
+**Goal:** make the existing baseline trustworthy before expanding it, keep publishing unreachable in the preview-only MVP, and prove a real user/provider path.
 
-Work:
-- Fix the NextAuth backend-adapter error. Support magic link (Resend) and, if cheap, Google OAuth. As a fallback for the pilot, add an **invite-only** option controlled by an allowlist.
-- Configure real providers through environment variables only: LLM (keep the provider-agnostic layer), image generation, object storage, email. Keep stub mode for tests.
-- Make provider failures visible: explicit readiness checks, clear customer-facing error messages, no 500s on provider timeout.
-- Make migrations work from scratch and on upgrade.
-- Frontend: replace `--passWithNoTests` with real tests for the critical paths and make missing expected suites fail CI.
-- Fix the release-workflow defects marked P0 in `PROJECT_EXECUTION.md` only if they would let CI pass something unsafe. Keep deployment to production disabled.
+Work, in this order:
+1. Make the local and CI baseline green: API, Branding Agent, Website Agent, and Run Engine test suites; Ruff; API Pyright; frontend lint, typecheck, tests, and production build. Fix the Branding Agent test's local-setting isolation. Do not weaken or skip assertions. Remove `--passWithNoTests` where a suite is expected; an absent required suite must fail.
+2. Add an explicit website publish setting defaulting to off. With it off, every API publish/deploy route must refuse the request, workers must not dispatch deployment, and the customer UI must hide publish controls and all “live/deployed” states. Test both API refusal and the disabled UI. Keep customer website generation at private preview.
+3. Verify/fix the Auth.js backend-adapter path. Support magic link (Resend) and Google OAuth if local credentials are configured; use invite-only allowlisting only as an explicit fallback for the pilot.
+4. Configure real providers through environment variables only: LLM (keep the provider-agnostic layer), image generation, object storage, and email. Keep stubs for tests and local runs that explicitly select them.
+5. Make provider failures visible through readiness checks and useful customer messages; avoid unhandled 500s on provider timeouts. Keep migrations working from scratch and on upgrade.
+6. Fix any remaining release-workflow issue that could bypass required checks or deploy the wrong artifact. Keep production deployment disabled.
 
 Acceptance:
+- All listed test, lint, typecheck, Pyright, and production-build commands pass locally and in CI on this milestone branch; each expected suite actually runs tests.
+- A test with publish disabled proves API requests cannot publish/deploy and the UI exposes no publish action or live/deployed state.
 - A new user signs up, signs in, signs out, and returns to their workspace with the session intact (recorded run).
 - Chat returns a real model response end to end in a local run.
-- CI is green on the milestone PR, and each CI job actually runs tests.
 - Secret scan passes (no keys in code or history).
 
 ### Milestone 2: Intake to brand generation, with real AI
