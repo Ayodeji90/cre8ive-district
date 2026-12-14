@@ -48,7 +48,7 @@ Commands below were run against the local checkout on 14 December 2026. â€œPassâ
 5. **Major:** Run Engine is not yet verified as the end-to-end workflow coordinator; its context gatherer has a sample-context fallback when `PLATFORM_API_KEY` is absent.
 6. **Note:** remote image download protections reject private IPs and constrain HTTPS/size/redirects, but the Branding Agent downloader has no configured trusted-host allowlist.
 
-The detailed output remains in the command sessions from this baseline run and the independent drift notes in `docs/REVIEW_LOG.md`. The current migration head is a single head, `l2b4d6f8a013`. The fresh-database `alembic check` passed; an earlier transient message suggesting schema drift was incorrect and is superseded by this clean-database result.
+The table above is the durable command/result summary; `docs/REVIEW_LOG.md` contains the independent static drift review. The current migration head is a single head, `l2b4d6f8a013`. The fresh-database `alembic check` passed; an earlier transient message suggesting schema drift was incorrect and is superseded by this clean-database result.
 
 ### Milestone plan confirmation
 
