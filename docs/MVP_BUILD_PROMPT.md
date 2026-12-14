@@ -150,7 +150,7 @@ Acceptance:
 **Goal:** make the existing baseline trustworthy before expanding it, keep publishing unreachable in the preview-only MVP, and prove a real user/provider path.
 
 Work, in this order:
-1. Make the local and CI baseline green: API, Branding Agent, Website Agent, and Run Engine test suites; Ruff; API Pyright; frontend lint, typecheck, tests, and production build. Fix the Branding Agent test's local-setting isolation. Do not weaken or skip assertions. Remove `--passWithNoTests` where a suite is expected; an absent required suite must fail.
+1. Make the local and CI baseline green: API, Branding Agent, Website Agent, and Run Engine test suites; Ruff; API Pyright; frontend lint, typecheck, tests, and production build. Add Pyright to `ci-backend.yml` and make it a required backend gate; it is currently absent from CI. Fix the Branding Agent test's local-setting isolation and make local test configuration deterministic so it matches the clean CI environment. Do not weaken or skip assertions. Remove `--passWithNoTests` where a suite is expected; an absent required suite must fail.
 2. Add an explicit website publish setting defaulting to off. With it off, every API publish/deploy route must refuse the request, workers must not dispatch deployment, and the customer UI must hide publish controls and all “live/deployed” states. Test both API refusal and the disabled UI. Keep customer website generation at private preview.
 3. Verify/fix the Auth.js backend-adapter path. Support magic link (Resend) and Google OAuth if local credentials are configured; use invite-only allowlisting only as an explicit fallback for the pilot.
 4. Configure real providers through environment variables only: LLM (keep the provider-agnostic layer), image generation, object storage, and email. Keep stubs for tests and local runs that explicitly select them.
@@ -158,7 +158,7 @@ Work, in this order:
 6. Fix any remaining release-workflow issue that could bypass required checks or deploy the wrong artifact. Keep production deployment disabled.
 
 Acceptance:
-- All listed test, lint, typecheck, Pyright, and production-build commands pass locally and in CI on this milestone branch; each expected suite actually runs tests.
+- All listed test, lint, typecheck, Pyright, and production-build commands pass locally and in CI on this milestone branch; CI visibly runs each command, Pyright is a required backend status, and each expected suite actually runs tests.
 - A test with publish disabled proves API requests cannot publish/deploy and the UI exposes no publish action or live/deployed state.
 - A new user signs up, signs in, signs out, and returns to their workspace with the session intact (recorded run).
 - Chat returns a real model response end to end in a local run.
