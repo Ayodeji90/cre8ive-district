@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     OPENROUTER_API_BASE: str = ""
     IDEOGRAM_API_KEY: str = ""
     LLM_PROVIDER: str = ""
+    # Founder-approved MVP provider decision (#6 in MVP_BUILD_PROMPT.md):
+    # use model-specific NVIDIA NIM routes unless an alternative is explicitly configured.
     LLM_ROUTING_ORDER: str = "nvidia_nim"
     LLM_PROVIDER_TIMEOUT_SECONDS: float = Field(default=20, gt=0, le=120)
     IMAGE_PROVIDER: str = "ideogram"
